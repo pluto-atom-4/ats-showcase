@@ -53,9 +53,9 @@ python -m src.cli all --cv data/cv.json --config config/companies.json --up-to p
 - `--config <file>` - Single JSON config file (backward compatible)
 - `--config-dir <dir>` - Directory of JSON config files (NEW - enables `enabled` flag for selective processing)
 
-See [docs/CLI.md](./docs/CLI.md#configuration-management) for detailed config examples and the `enabled` flag.
+See [Reference-CLI#configuration-management](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-CLI#configuration-management) for detailed config examples and the `enabled` flag.
 
-**Setup Troubleshooting?** See [docs/SETUP.md](./docs/SETUP.md) for detailed Python 3.12 configuration, system dependencies, and troubleshooting.
+**Setup Troubleshooting?** See [Operations-Setup](https://github.com/pluto-atom-4/ats-showcase/wiki/Operations-Setup) for detailed Python 3.12 configuration, system dependencies, and troubleshooting.
 
 ## 📊 Interactive Dashboard (TUI)
 
@@ -139,7 +139,7 @@ python -m src.setup.setup_precommit
 # • pytest (unit tests)
 ```
 
-**Details**: See [docs/QUALITY-ASSURANCE.md](./docs/QUALITY-ASSURANCE.md) for hook explanations, troubleshooting, and performance tips.
+**Details**: See [Operations-Quality-Assurance](https://github.com/pluto-atom-4/ats-showcase/wiki/Operations-Quality-Assurance) for hook explanations, troubleshooting, and performance tips.
 
 ## 🧠 NLP Setup Validation (Issue #7)
 
@@ -165,27 +165,27 @@ python -m src.setup.validate_nlp_setup
 - **Recommended**: Python 3.12.x (production-ready, EOL 2028-10)
 - **Alternative**: Python 3.13+ (security-only, newer features)
 
-**If validation fails**: See [docs/SETUP.md](./docs/SETUP.md) for platform-specific system dependency installation (Ubuntu/Debian, macOS, Windows) and [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md) for known issues and workarounds.
+**If validation fails**: See [Operations-Setup](https://github.com/pluto-atom-4/ats-showcase/wiki/Operations-Setup) for platform-specific system dependency installation (Ubuntu/Debian, macOS, Windows) and [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility) for known issues and workarounds.
 
 **New here?** Start with:
 - 👉 **[.github/copilot-instructions.md](./.github/copilot-instructions.md)** (5 min quick overview)
-- 📖 **[docs/README.md](./docs/README.md)** (complete documentation index with all guides)
+- 📖 **[Home](https://github.com/pluto-atom-4/ats-showcase/wiki)** (complete documentation index with all guides)
 
-**Phase-specific guides** (in `docs/`):
+**Phase-specific guides** (on the [wiki](https://github.com/pluto-atom-4/ats-showcase/wiki)):
 | Phase | Guide | Focus |
 |-------|-------|-------|
-| 🌐 **CRAWL** | [CRAWL.md](./docs/CRAWL.md) | Playwright multi-site crawling, CSS selectors |
-| 🔄 **PREPROCESS** | [PREPROCESS.md](./docs/PREPROCESS.md) | HTML cleaning, NLP, semantic chunking, token counting |
-| 👀 **VERIFY** | [VERIFY.md](./docs/VERIFY.md) | Interactive CLI, user confirmation, cost transparency |
-| 🤖 **ASSESS** | [ASSESS.md](./docs/ASSESS.md) | Claude API, prompts, rate limiting, cost tracking |
-| 💾 **STORAGE** | [STORAGE.md](./docs/STORAGE.md) | SQLite schema, FTS5 search, markdown export |
-| 🔧 **INTEGRITY** | [INTEGRITY.md](./docs/INTEGRITY.md) | Database health check, repair orphaned data, safe purge |
-| 📝 **CLI** | [CLI.md](./docs/CLI.md) | Command reference, Typer framework, workflows |
+| 🌐 **CRAWL** | [Phase-Crawl](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Crawl) | Playwright multi-site crawling, CSS selectors |
+| 🔄 **PREPROCESS** | [Phase-Preprocess](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Preprocess) | HTML cleaning, NLP, semantic chunking, token counting |
+| 👀 **VERIFY** | [Phase-Verify](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Verify) | Interactive CLI, user confirmation, cost transparency |
+| 🤖 **ASSESS** | [Phase-Assess](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Assess) | Claude API, prompts, rate limiting, cost tracking |
+| 💾 **STORAGE** | [Phase-Storage](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Storage) | SQLite schema, FTS5 search, markdown export |
+| 🔧 **INTEGRITY** | [Operations-Integrity](https://github.com/pluto-atom-4/ats-showcase/wiki/Operations-Integrity) | Database health check, repair orphaned data, safe purge |
+| 📝 **CLI** | [Reference-CLI](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-CLI) | Command reference, Typer framework, workflows |
 
 **System design**:
-- [ARCHITECTURE.md](./docs/ARCHITECTURE.md) – System architecture, data flow, modules, scaling
-- [CONVENTIONS.md](./docs/CONVENTIONS.md) – Code style, testing, best practices
-- [COMPATIBILITY.md](./docs/COMPATIBILITY.md) – Troubleshooting, version matrix, setup issues
+- [Reference-Architecture](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Architecture) – System architecture, data flow, modules, scaling
+- [Reference-Conventions](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Conventions) – Code style, testing, best practices
+- [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility) – Troubleshooting, version matrix, setup issues
 
 ## ✨ Features
 
@@ -231,7 +231,7 @@ The preprocessing phase uses consolidated `clean_html()` function with 70+ pre-c
 
 **Deprecation Notice:** `HTMLCleaner` class deprecated (v2.0 removal planned); use `clean_html()` instead.
 
-**See also:** [docs/CLI.md#preprocessing--boilerplate-removal-issue-230--231](./docs/CLI.md#preprocessing--boilerplate-removal-issue-230--231) for configuration examples.
+**See also:** [Reference-CLI#preprocessing--boilerplate-removal-issue-230--231](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-CLI#preprocessing--boilerplate-removal-issue-230--231) for configuration examples.
 
 ## 📋 Requirements
 
@@ -358,7 +358,7 @@ uv run python -m src.cli assess --mock
 tail -f logs/app.log
 ```
 
-See [docs/CLI.md](./docs/CLI.md) for full command reference.
+See [Reference-CLI](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-CLI) for full command reference.
 
 ## 💰 Cost Optimization
 
@@ -379,7 +379,7 @@ ATS Showcase cuts LLM costs **80–90%** through local preprocessing.
 - Show cost estimate to user
 - Send only clean chunks → LLM
 
-**Detailed analysis**: [docs/PREPROCESS.md](./docs/PREPROCESS.md#3-token-counting--cost-optimization) and [docs/ASSESS.md](./docs/ASSESS.md#cost-breakdown)
+**Detailed analysis**: [Phase-Preprocess#3-token-counting--cost-optimization](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Preprocess#3-token-counting--cost-optimization) and [Phase-Assess#cost-breakdown](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Assess#cost-breakdown)
 
 ## 🧪 Testing
 
@@ -415,7 +415,7 @@ Tests cover:
 | [.claude/settings.json](./.claude/settings.json) | Model tier pinning, permissions, orchestration layer | Configuring Claude Code behavior |
 | [.claude/rules/](./claude/rules/) | Phase-specific guidance (crawl, preprocess, assess, etc.) | Working on a specific phase |
 | [.github/instructions/](./github/instructions/) | CLI usage, code patterns, topic-scoped rules | Writing code or using CLI commands |
-| [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md) | Troubleshooting, version matrix, environment setup | Debugging issues |
+| [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility) | Troubleshooting, version matrix, environment setup | Debugging issues |
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | Contributing guidelines, PR process | Ready to contribute |
 
 **Quick Navigation:**
@@ -423,11 +423,11 @@ Tests cover:
 - **I want to understand the design** → [DESIGN.md](./DESIGN.md)
 - **I want to write code** → [.github/instructions/code-patterns.instructions.md](./.github/instructions/code-patterns.instructions.md)
 - **I need a CLI command** → [.github/instructions/cli-usage.instructions.md](./.github/instructions/cli-usage.instructions.md)
-- **I need to troubleshoot** → [docs/COMPATIBILITY.md](./docs/COMPATIBILITY.md)
+- **I need to troubleshoot** → [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility)
 
 ## 🤝 Contributing
 
-1. **Read code standards**: [CONVENTIONS.md](./docs/CONVENTIONS.md)
+1. **Read code standards**: [Reference-Conventions](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Conventions)
 2. **Create feature branch**: `git checkout -b feature/my-feature`
 3. **Make changes** & write tests (coverage: 80%+)
 4. **Test**: `uv run pytest tests/ -v`
@@ -443,20 +443,20 @@ Tests cover:
    ```
 7. **Push & open PR**: Include description of changes & testing
 
-See [CONVENTIONS.md](./docs/CONVENTIONS.md) for code style and error handling.
+See [Reference-Conventions](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Conventions) for code style and error handling.
 
 ## 🐛 Debugging
 
 **Playwright crashes?**
 ```bash
 uv run playwright install chromium
-# See detailed troubleshooting: docs/COMPATIBILITY.md#playwright--browser-installation
+# See detailed troubleshooting: https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility#5-playwright--browser-installation
 ```
 
 **spaCy model not found?**
 ```bash
 uv run python -m spacy download en_core_web_md
-# See: docs/COMPATIBILITY.md#spacy-model-issues
+# See: https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility#8-spacy-model-download--installation
 ```
 
 **Claude API errors?**
@@ -470,7 +470,7 @@ echo $ANTHROPIC_API_KEY
 # Test connection
 uv run python -c "from anthropic import Anthropic; print(Anthropic().models.list())"
 
-# See: docs/ASSESS.md#3-error-handling-and-fallbacks
+# See: https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Assess#3-error-handling-and-fallbacks
 ```
 
 **Database locked?**
@@ -482,7 +482,7 @@ lsof | grep ats_playground.db
 rm data/ats_playground.db   # recreated automatically on the next command
 ```
 
-**More troubleshooting**: [COMPATIBILITY.md](./docs/COMPATIBILITY.md) — version matrix, environment setup, known issues
+**More troubleshooting**: [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility) — version matrix, environment setup, known issues
 
 ## 📊 Performance Benchmarks
 
@@ -497,7 +497,7 @@ rm data/ats_playground.db   # recreated automatically on the next command
 | **Database size** | ~5 MB | Per 500 assessments |
 | **LLM cost** | See `SUPPORTED_MODELS` in `src/config/models.py` | Haiku (cheapest) to Opus (best accuracy) |
 
-See [ARCHITECTURE.md](./docs/ARCHITECTURE.md#performance) for scaling strategies.
+See [Reference-Architecture](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Architecture#scaling-considerations) for scaling strategies.
 
 ## 🏗️ Architecture & Data Flow
 
@@ -553,7 +553,7 @@ See [ARCHITECTURE.md](./docs/ARCHITECTURE.md#performance) for scaling strategies
     OUTPUT: Markdown assessment report + SQLite database
 ```
 
-**Full architecture**: [ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+**Full architecture**: [Reference-Architecture](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Architecture)
 
 ## 📄 License
 
@@ -565,17 +565,17 @@ MIT — Use freely in commercial or personal projects. See [LICENSE](LICENSE) fo
 | Question | Resource |
 |----------|----------|
 | How do I...? | Check the relevant phase doc (CRAWL, ASSESS, etc.) |
-| Why does...? | Read [ARCHITECTURE.md](./docs/ARCHITECTURE.md) |
-| Getting error...? | See [COMPATIBILITY.md](./docs/COMPATIBILITY.md) |
-| Best practice for...? | Read [CONVENTIONS.md](./docs/CONVENTIONS.md) |
+| Why does...? | Read [Reference-Architecture](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Architecture) |
+| Getting error...? | See [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility) |
+| Best practice for...? | Read [Reference-Conventions](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Conventions) |
 
 **Resources**:
-- 📖 **Full Documentation**: [docs/README.md](./docs/README.md)
+- 📖 **Full Documentation**: [Home](https://github.com/pluto-atom-4/ats-showcase/wiki)
 - 🚀 **Quick Start**: [.github/copilot-instructions.md](./.github/copilot-instructions.md)
 - 🏗️ **Architecture & Design**: [DESIGN.md](./DESIGN.md) (semantic tokens, system design, core principles)
 - 🎯 **Design Decisions**: [docs/ARCHITECTURE-DECISIONS.md](./docs/ARCHITECTURE-DECISIONS.md) (framework selection, why we chose X over Y)
-- 🐛 **Troubleshooting**: [COMPATIBILITY.md](./docs/COMPATIBILITY.md)
-- 📝 **All Commands**: [CLI.md](./docs/CLI.md)
+- 🐛 **Troubleshooting**: [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility)
+- 📝 **All Commands**: [Reference-CLI](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-CLI)
 
 **Report Issues**:
 - 🐛 Bugs: [Open an issue](https://github.com/pluto-atom-4/ats-showcase/issues/new?template=bug_report.md)
@@ -586,5 +586,5 @@ MIT — Use freely in commercial or personal projects. See [LICENSE](LICENSE) fo
 
 **Last updated**: 2026-05-19
 **Status**: Active & Maintained ✅
-**Documentation**: [8 comprehensive guides](./docs/README.md) — **165+ KB total**
+**Documentation**: [Comprehensive guides](https://github.com/pluto-atom-4/ats-showcase/wiki) — **165+ KB total**
 **Repository**: [pluto-atom-4/ats-showcase](https://github.com/pluto-atom-4/ats-showcase)
