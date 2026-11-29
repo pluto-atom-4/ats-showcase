@@ -11,8 +11,8 @@ If a labeled-JD file is present (default data/poc/labeled_jds.json, or the path
 given with --labeled-jds), its entries are scored the same way and printed after
 the snippet output as recall / precision per entry and micro totals. When no
 labeled file is present the output is unchanged.
-Format and labeling guide: docs/dev-note/poc/labeled_jd_eval.md.
-See docs/dev-note/poc/extraction_accuracy_report.md (Issue #431, #449, #500).
+Format and labeling guide: the Dev-POC-Labeled-JD-Eval wiki page.
+See the Dev-POC-Extraction-Accuracy wiki page (Issue #431, #449, #500).
 
 Corpus mode (Issue #552) runs the same extractors over every sentence of a
 wider corpus instead of the labeled sets, so output can be diffed before and
@@ -87,7 +87,7 @@ def _validate_entry(entry: Any, where: str, seen: set[str]) -> None:
 
 
 def load_labeled_jds(path: Path) -> list[dict[str, Any]]:
-    """Load and validate a labeled-JD JSON file (see docs/dev-note/poc/labeled_jd_eval.md)."""
+    """Load and validate a labeled-JD JSON file (see the Dev-POC-Labeled-JD-Eval wiki page)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
