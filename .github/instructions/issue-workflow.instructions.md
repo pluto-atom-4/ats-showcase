@@ -688,10 +688,7 @@ Project Root
 │   │   ├── issue-19-success-criteria.md
 │   │   ├── issue-23-copilot-structure-analysis.md
 │   │   └── issue-<N>-<kebab-case-title>.md  (NEW INSIGHTS - discovered during implementation)
-│   ├── ARCHITECTURE.md
-│   ├── CRAWL.md
-│   ├── PREPROCESS.md
-│   └── ...
+│   └── ARCHITECTURE-DECISIONS.md
 ├── CLAUDE.md                            (Claude Code long-form guidance)
 └── src/
     └── (Implementation files)
@@ -843,10 +840,10 @@ gh pr create --title "..." --base main
 ## Resources
 
 - **GitHub CLI Docs**: https://cli.github.com/manual/
-- **Project Architecture**: See `CLAUDE.md` and `docs/ARCHITECTURE.md`
+- **Project Architecture**: See `CLAUDE.md` and [Reference-Architecture](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Architecture)
 - **Pre-commit Hooks**: See `.pre-commit-config.yaml`
 - **CI/CD Pipeline**: See `.github/workflows/quality-checks.yml`
-- **Development Guide**: See `docs/CONVENTIONS.md`
+- **Development Guide**: See [Reference-Conventions](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Conventions)
 
 ---
 

@@ -250,7 +250,7 @@ Error: Database is locked
 → Only one assessment process at a time (SQLite single-writer)
 ```
 
-See [docs/COMPATIBILITY.md](../../docs/COMPATIBILITY.md) for more troubleshooting.
+See [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility) for more troubleshooting.
 
 ---
 
