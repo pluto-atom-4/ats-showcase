@@ -586,5 +586,5 @@ MIT — Use freely in commercial or personal projects. See [LICENSE](LICENSE) fo
 
 **Last updated**: 2026-05-19
 **Status**: Active & Maintained ✅
-**Documentation**: [8 comprehensive guides](https://github.com/pluto-atom-4/ats-showcase/wiki) — **165+ KB total**
+**Documentation**: [Comprehensive guides](https://github.com/pluto-atom-4/ats-showcase/wiki) — **165+ KB total**
 **Repository**: [pluto-atom-4/ats-showcase](https://github.com/pluto-atom-4/ats-showcase)
