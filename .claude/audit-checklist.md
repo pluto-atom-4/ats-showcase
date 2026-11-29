@@ -72,7 +72,7 @@ Run this checklist quarterly to verify context files remain aligned with codebas
 
 ## Phase 4: Redundancy Check
 
-- [ ] Setup instructions not repeated across CLAUDE.md, DESIGN.md, SETUP.md
+- [ ] Setup instructions not repeated across CLAUDE.md, DESIGN.md, Operations-Setup wiki page
 - [ ] Git workflow not duplicated (CLAUDE.md vs CONTRIBUTING.md)
 - [ ] Tech stack references consistent across all files
 - [ ] Example code blocks not duplicated (link instead of copy)
