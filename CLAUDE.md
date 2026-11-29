@@ -78,7 +78,7 @@ tail -f logs/app.log                             # Watch logs
 
 **Docs**: [Constraints](.claude/CONSTRAINTS.md) • [Architecture](DESIGN.md) • [Rules](.claude/rules/) • [CLI](.github/instructions/cli-usage.instructions.md) • [Agents](AGENTS.md)
 
-**Effort Tuning:** [Local Overrides](docs/dev-note/ai-config-maintenance.md#local-overrides-claudesettingslocaljson) – set `CLAUDE_CODE_EFFORT_LEVEL`, `MAX_THINKING_TOKENS` per session
+**Effort Tuning:** [Local Overrides](https://github.com/pluto-atom-4/ats-showcase/wiki/Dev-AI-Config-Maintenance#local-overrides-claudesettingslocaljson) – set `CLAUDE_CODE_EFFORT_LEVEL`, `MAX_THINKING_TOKENS` per session
 
 **Updated**: 2026-08-30 (Issue #305: AI config optimization)
 
