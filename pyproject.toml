@@ -77,7 +77,7 @@ dev = [
 Homepage = "https://github.com/pluto-atom-4/ats-showcase"
 Repository = "https://github.com/pluto-atom-4/ats-showcase.git"
 Issues = "https://github.com/pluto-atom-4/ats-showcase/issues"
-Documentation = "https://github.com/pluto-atom-4/ats-showcase/tree/main/docs"
+Documentation = "https://github.com/pluto-atom-4/ats-showcase/wiki"
 
 [project.scripts]
 ats-cli = "src.cli:main"

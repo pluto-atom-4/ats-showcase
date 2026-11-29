@@ -243,8 +243,8 @@ python -m spacy download en_core_web_md
 
 - **Plugin Repository**: https://github.com/pluto-atom-4/copilot-plugin-ats-playground
 - **CLAUDE.md**: Detailed developer guide with skill examples
-- **docs/PREPROCESS.md**: Technical preprocessing details
-- **docs/ASSESS.md**: Assessment algorithm documentation
+- **[Phase-Preprocess](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Preprocess)**: Technical preprocessing details
+- **[Phase-Assess](https://github.com/pluto-atom-4/ats-showcase/wiki/Phase-Assess)**: Assessment algorithm documentation
 
 ---
 
@@ -335,7 +335,7 @@ SKIP=mypy,pytest git commit -m "WIP: feature in progress"
 git commit --no-verify -m "Emergency hotfix" # (use sparingly)
 ```
 
-**Details**: See [docs/QUALITY-ASSURANCE.md](./docs/QUALITY-ASSURANCE.md) for complete hook reference, troubleshooting, and performance tips.
+**Details**: See [Operations-Quality-Assurance](https://github.com/pluto-atom-4/ats-showcase/wiki/Operations-Quality-Assurance) for complete hook reference, troubleshooting, and performance tips.
 
 ### Type Hints (Required)
 
@@ -680,7 +680,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ## Questions?
 
 - Check [README.md](README.md) for project overview
-- Check [docs/](docs/) for phase-specific guides
+- Check the [wiki](https://github.com/pluto-atom-4/ats-showcase/wiki) for phase-specific guides
 - Check [SECURITY.md](SECURITY.md) for security policies
 - Open an issue for questions or suggestions
 
