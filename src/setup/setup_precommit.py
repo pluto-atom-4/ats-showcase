@@ -249,7 +249,10 @@ def main() -> int:
     """CLI entry point for pre-commit setup."""
     parser = argparse.ArgumentParser(
         description="Set up pre-commit hooks for ATS Showcase",
-        epilog="See docs/QUALITY-ASSURANCE.md for detailed documentation",
+        epilog=(
+            "See https://github.com/pluto-atom-4/ats-showcase/wiki/Operations-Quality-Assurance "
+            "for detailed documentation"
+        ),
     )
     parser.add_argument(
         "--skip-full-run",
