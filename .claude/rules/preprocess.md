@@ -78,7 +78,7 @@ Technical keyword expansion (Issue #192), boilerplate removal (Issue #193), comp
 
 `job_reviews.preprocessing_version` (default `v2.0`) tracks `v1.0` (legacy, no boilerplate removal) vs `v2.0` (70+ patterns, 3-tier fallback; ~30% fewer tokens). CLI: `--show-version-stats`, `--re-preprocess-only-v1`, `--preprocessing-version 2.0`. JobStore: `get_version_stats()`, `get_jobs_by_version()`, `update_preprocessing_version()`.
 
-Full walkthrough (CLI examples, JobStore usage, cost analysis): [docs/dev-note/preprocess-phase2-and-phase8-detail.md](../../docs/dev-note/preprocess-phase2-and-phase8-detail.md).
+Full walkthrough (CLI examples, JobStore usage, cost analysis): [Dev-Preprocess-Detail](https://github.com/pluto-atom-4/ats-showcase/wiki/Dev-Preprocess-Detail).
 
 ## Requirement Extraction (Phase 8a, Issue #252)
 
@@ -102,7 +102,7 @@ Full walkthrough (CLI examples, JobStore usage, cost analysis): [docs/dev-note/p
 
 **Strategies (Issue #278):** rules and strategy are injectable; `requirement_spans` dict shape stays frozen.
 
-Code sample: [docs/dev-note/preprocess-phase2-and-phase8-detail.md](../../docs/dev-note/preprocess-phase2-and-phase8-detail.md#span-categorizer-strategy-code-sample-issue-278).
+Code sample: [Dev-Preprocess-Detail](https://github.com/pluto-atom-4/ats-showcase/wiki/Dev-Preprocess-Detail#span-categorizer-strategy-code-sample-issue-278).
 
 - `custom` requires `patterns`; patterns are validated (500-char cap, nested-quantifier ReDoS heuristic) and input text is capped at 200k chars.
 - `CustomSpanCategorizer(patterns).categorize(text)` is spaCy-free. The spaCy wrapper is registered as a pipeline factory (#381, #618). CLI: `--categorizer-strategy nlp|custom`, `--span-patterns <json>` (#380).
