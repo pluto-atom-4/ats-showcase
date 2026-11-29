@@ -1053,7 +1053,7 @@ def all(
     model: Optional[str] = typer.Option(
         None,
         "--model",
-        help="Claude model (haiku/sonnet/opus or full ID, default sonnet). See docs/CLI.md for pricing.",
+        help=("Claude model (haiku/sonnet/opus or full ID, default sonnet). See wiki page Reference-CLI for pricing."),
     ),
     up_to: Optional[str] = typer.Option(
         None,
@@ -2518,7 +2518,7 @@ def assess(
     model: Optional[str] = typer.Option(
         None,
         "--model",
-        help="Claude model (haiku/sonnet/opus or full ID, default sonnet). See docs/CLI.md for pricing.",
+        help=("Claude model (haiku/sonnet/opus or full ID, default sonnet). See wiki page Reference-CLI for pricing."),
     ),
     verify_cost: bool = typer.Option(
         False,
