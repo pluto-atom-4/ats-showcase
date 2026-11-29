@@ -607,7 +607,7 @@ feat: add semantic chunking for job descriptions
 - Implement sentence-boundary chunk splitting
 - Add configurable chunk size (default 400 tokens)
 - Add tests for edge cases (empty text, single sentence)
-- Update PREPROCESS.md documentation
+- Update the Phase-Preprocess wiki page
 
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```
@@ -617,7 +617,7 @@ fix: prevent SQL injection in job search query
 
 - Replace string concatenation with parameterized queries
 - Add tests for special characters in search terms
-- Document secure query pattern in STORAGE.md
+- Document secure query pattern in the Phase-Storage wiki page
 
 Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```
