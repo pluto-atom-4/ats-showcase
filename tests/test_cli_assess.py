@@ -1,7 +1,7 @@
 """CLI assess command tests.
 
 Tests for Task 8: CLI integration for assess phase.
-References: docs/dev-note/preprocessor-llm-api-research.md (Part 2.1, 3.1, 4, 6)
+References: Dev-Preprocessor-LLM-Research wiki page (Part 2.1, 3.1, 4, 6)
 """
 
 from types import SimpleNamespace
