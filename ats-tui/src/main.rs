@@ -1,3 +1,8 @@
+// Draw loop is not wired until #1130; App and ui are exercised by tests only.
+#![allow(dead_code)]
+mod app;
+mod ui;
+
 use std::io;
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
