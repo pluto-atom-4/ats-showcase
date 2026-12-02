@@ -7,6 +7,6 @@ edition = "2021"
 ratatui = "0.30"
 crossterm = "0.29"
 rmcp = { version = "=3.12.1", features = ["client", "transport-child-process"] }
-tokio = { version = "1", features = ["full", "io-util", "macros", "process", "rt-multi-thread"] }
+tokio = { version = "1", features = ["full"] }
 serde_json = "1"
 thiserror = "2"
