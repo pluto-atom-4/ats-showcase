@@ -1,5 +1,39 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Stats,
+    Query { keyword: String, min_score: i64 },
+    Usage,
+}
+
+pub fn parse_command(input: &str) -> Command {
+    let mut parts = input.split_whitespace();
+    let word = parts.next().map(str::to_ascii_lowercase);
+    match word.as_deref() {
+        Some("stats") if parts.next().is_none() => Command::Stats,
+        Some("query") => parse_query(&parts.collect::<Vec<_>>()),
+        _ => Command::Usage,
+    }
+}
+
+fn parse_query(args: &[&str]) -> Command {
+    let min_score = match args {
+        [_] => Some(0),
+        [_, score] => score.parse::<i64>().ok().filter(|n| *n >= 0),
+        _ => None,
+    };
+    match (args.first(), min_score) {
+        (Some(keyword), Some(min_score)) => Command::Query {
+            keyword: (*keyword).to_owned(),
+            min_score,
+        },
+        _ => Command::Usage,
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
     #[default]
@@ -25,6 +59,7 @@ pub struct App {
     pub response: Vec<String>,
     pub sessions: Vec<String>,
     pub should_quit: bool,
+    pub pending: Option<Command>,
 }
 
 impl App {
@@ -41,12 +76,28 @@ impl App {
             KeyCode::Tab => self.focus = self.focus.next(),
             // Prompt focus owns `q` so it can be typed into the prompt.
             KeyCode::Char('q') if self.focus != Focus::Prompt => self.should_quit = true,
+            KeyCode::Enter if self.focus == Focus::Prompt => self.submit(),
             KeyCode::Char(c) if self.focus == Focus::Prompt && !ctrl => self.prompt.push(c),
             KeyCode::Backspace if self.focus == Focus::Prompt => {
                 self.prompt.pop();
             }
             _ => {}
         }
+    }
+
+    /// Takes the command queued by Enter so the caller can run it.
+    pub fn take_pending(&mut self) -> Option<Command> {
+        self.pending.take()
+    }
+
+    fn submit(&mut self) {
+        let line = std::mem::take(&mut self.prompt);
+        self.response.push(format!("> {line}"));
+        let command = parse_command(&line);
+        if command == Command::Usage {
+            self.response.push(USAGE_HINT.to_owned());
+        }
+        self.pending = Some(command);
     }
 }
 
@@ -129,6 +180,94 @@ mod tests {
         app.handle_key(ctrl('x'));
         assert_eq!(app.prompt, "");
         assert!(!app.should_quit);
+    }
+
+    fn type_line(app: &mut App, line: &str) {
+        for c in line.chars() {
+            app.handle_key(press(KeyCode::Char(c)));
+        }
+    }
+
+    #[test]
+    fn parse_stats_is_case_insensitive_and_trimmed() {
+        assert_eq!(parse_command("stats"), Command::Stats);
+        assert_eq!(parse_command("  STATS  "), Command::Stats);
+        assert_eq!(parse_command("Stats"), Command::Stats);
+    }
+
+    #[test]
+    fn parse_query_defaults_min_score_to_zero() {
+        assert_eq!(
+            parse_command("query python"),
+            Command::Query {
+                keyword: "python".to_owned(),
+                min_score: 0
+            }
+        );
+    }
+
+    #[test]
+    fn parse_query_reads_min_score() {
+        assert_eq!(
+            parse_command("QUERY  rust   75 "),
+            Command::Query {
+                keyword: "rust".to_owned(),
+                min_score: 75
+            }
+        );
+    }
+
+    #[test]
+    fn parse_query_rejects_bad_arguments() {
+        assert_eq!(parse_command("query"), Command::Usage);
+        assert_eq!(parse_command("query python abc"), Command::Usage);
+        assert_eq!(parse_command("query python -5"), Command::Usage);
+        assert_eq!(parse_command("query python 5 extra"), Command::Usage);
+    }
+
+    #[test]
+    fn parse_unknown_and_empty_input_is_usage() {
+        assert_eq!(parse_command(""), Command::Usage);
+        assert_eq!(parse_command("   "), Command::Usage);
+        assert_eq!(parse_command("stats now"), Command::Usage);
+        assert_eq!(parse_command("assess cv.json"), Command::Usage);
+    }
+
+    #[test]
+    fn enter_in_prompt_queues_command_and_clears_prompt() {
+        let mut app = App::default();
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "");
+        assert_eq!(app.response, vec!["> stats".to_owned()]);
+        assert_eq!(app.take_pending(), Some(Command::Stats));
+        assert_eq!(app.take_pending(), None);
+    }
+
+    #[test]
+    fn enter_with_unknown_input_shows_usage_hint() {
+        let mut app = App::default();
+        type_line(&mut app, "bogus");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(
+            app.response,
+            vec![
+                "> bogus".to_owned(),
+                "usage: stats | query <keyword> [min_score]".to_owned()
+            ]
+        );
+        assert_eq!(app.take_pending(), Some(Command::Usage));
+    }
+
+    #[test]
+    fn enter_outside_prompt_is_ignored() {
+        let mut app = App::default();
+        app.prompt = "stats".to_owned();
+        app.handle_key(press(KeyCode::Tab));
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "stats");
+        assert!(app.response.is_empty());
+        assert_eq!(app.take_pending(), None);
     }
 
     #[test]
