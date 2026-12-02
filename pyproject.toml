@@ -34,30 +34,25 @@ classifiers = [
 dependencies = [
     # Browser automation
     "playwright>=1.48.0,<2.0",
-
     # HTML processing
     "markitdown>=0.1.5,<1.0",
     "beautifulsoup4>=4.12.0,<5.0",
     "lxml>=6.1.0,<7.0",
-
     # NLP & tokenization
     "spacy>=3.8.0,<4.0",
     "tiktoken>=0.8.0,<1.0",
-
     # Data validation & serialization
     "pydantic>=2.5.0,<3.0",
     "python-dotenv>=1.0.0,<2.0",
-
     # CLI framework
     "typer>=0.9.0,<1.0",
     "click>=8.1.0,<9.0",
-
     # TUI framework
     "textual>=0.42.0,<9.0",
     "rich>=13.0,<16.0",
-
     # LLM client
     "anthropic>=0.25.0,<3.0",
+    "mcp>=2.3.0,<3.0",
 ]
 
 [dependency-groups]
