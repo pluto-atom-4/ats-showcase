@@ -1,7 +1,9 @@
-// Client has no caller until the TUI wiring in #1130 lands.
+// Draw loop and MCP client are not wired until #1130; exercised by tests only.
 #![allow(dead_code)]
 
+mod app;
 mod mcp_client;
+mod ui;
 
 use std::io;
 
