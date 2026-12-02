@@ -544,3 +544,53 @@ class TestAssessmentStoreModelColumn:
         columns = [row[1] for row in conn.execute("PRAGMA table_info(job_assessments)")]
         conn.close()
         assert "model" in columns
+
+
+class TestAssessmentStoreClose:
+    """Test AssessmentStore public close() and context manager support."""
+
+    def test_close_releases_connection(self, tmp_path):
+        """close() makes the underlying sqlite connection unusable."""
+        store = AssessmentStore(db_path=str(tmp_path / "close.db"))
+        conn = store.conn
+        store.close()
+
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_close_is_idempotent(self, tmp_path):
+        """Calling close() twice does not raise."""
+        store = AssessmentStore(db_path=str(tmp_path / "close_twice.db"))
+        store.close()
+        store.close()
+
+    def test_with_block_closes_on_exit(self, tmp_path):
+        """Leaving the with block closes the connection."""
+        with AssessmentStore(db_path=str(tmp_path / "with.db")) as store:
+            conn = store.conn
+            assert conn is not None
+            conn.execute("SELECT 1")
+
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_with_block_closes_when_body_raises(self, tmp_path):
+        """An exception inside the with block still closes the connection and propagates."""
+        store_ref: Optional[AssessmentStore] = None
+        with pytest.raises(RuntimeError, match="boom"):
+            with AssessmentStore(db_path=str(tmp_path / "raise.db")) as store:
+                store_ref = store
+                raise RuntimeError("boom")
+
+        assert store_ref is not None
+        with pytest.raises(sqlite3.ProgrammingError):
+            store_ref.conn.execute("SELECT 1")
+
+    def test_close_db_still_closes(self, tmp_path):
+        """Legacy _close_db() still releases the connection."""
+        store = AssessmentStore(db_path=str(tmp_path / "legacy.db"))
+        conn = store.conn
+        store._close_db()
+
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
