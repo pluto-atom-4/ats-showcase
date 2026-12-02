@@ -1,6 +1,8 @@
-// Draw loop is not wired until #1130; App and ui are exercised by tests only.
+// Draw loop and MCP client are not wired until #1130; exercised by tests only.
 #![allow(dead_code)]
+
 mod app;
+mod mcp_client;
 mod ui;
 
 use std::io;
