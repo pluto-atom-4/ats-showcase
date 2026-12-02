@@ -1,6 +1,6 @@
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::app::{App, Focus};
@@ -14,11 +14,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Paragraph::new(app.prompt.as_str()).block(pane_block("Prompt", app.focus == Focus::Prompt)),
         prompt,
     );
-    frame.render_widget(
-        Paragraph::new(app.response.join("\n"))
-            .block(pane_block("Response", app.focus == Focus::Response)),
-        response,
-    );
+    frame.render_widget(response_pane(app), response);
     let session_text = if app.sessions.is_empty() {
         "(no sessions)".to_string()
     } else {
@@ -48,6 +44,12 @@ pub fn pane_areas(area: Rect) -> [Rect; 3] {
     }
 }
 
+fn response_pane(app: &App) -> Paragraph<'_> {
+    Paragraph::new(app.response.join("\n"))
+        .wrap(Wrap { trim: false })
+        .block(pane_block("Response", app.focus == Focus::Response))
+}
+
 fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
     let style = if focused {
         Style::new().fg(Color::Yellow)
@@ -62,6 +64,7 @@ mod tests {
     use super::*;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
+    use ratatui::widgets::Widget;
     use ratatui::Terminal;
 
     fn render(app: &App, width: u16, height: u16) -> Buffer {
@@ -131,6 +134,19 @@ mod tests {
         let [prompt, response, _] = pane_areas(Rect::new(0, 0, 120, 30));
         assert_eq!(buffer[(response.x, response.y)].fg, Color::Yellow);
         assert_ne!(buffer[(prompt.x, prompt.y)].fg, Color::Yellow);
+    }
+
+    #[test]
+    fn long_response_line_wraps_inside_narrow_pane() {
+        let app = App {
+            response: vec!["error: MCP handshake failed: connection close".to_string()],
+            ..App::default()
+        };
+        let area = Rect::new(0, 0, 20, 6);
+        let mut buffer = Buffer::empty(area);
+        response_pane(&app).render(area, &mut buffer);
+        let inner: String = (1..5).map(|y| row_text(&buffer, y)).collect();
+        assert!(inner.contains("connection close"), "{inner}");
     }
 
     #[test]
