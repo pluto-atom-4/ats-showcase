@@ -1,7 +1,10 @@
+#[cfg(test)]
 use std::ffi::OsStr;
 use std::process::Stdio;
 
-use rmcp::model::{CallToolRequestParams, CallToolResult, Tool};
+#[cfg(test)]
+use rmcp::model::Tool;
+use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{ClientInitializeError, RunningService, ServiceError};
 use rmcp::transport::TokioChildProcess;
 use rmcp::{RoleClient, ServiceExt};
@@ -33,6 +36,7 @@ pub struct McpClient {
 
 impl McpClient {
     /// Starts cmd as a child process and completes the MCP stdio handshake.
+    #[cfg(test)]
     pub async fn spawn<I, S>(cmd: &str, args: I) -> Result<Self>
     where
         I: IntoIterator<Item = S>,
@@ -57,6 +61,7 @@ impl McpClient {
         Ok(Self { service })
     }
 
+    #[cfg(test)]
     pub async fn list_tools(&self) -> Result<Vec<Tool>> {
         Ok(self.service.list_all_tools().await?)
     }
