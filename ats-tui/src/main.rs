@@ -1,3 +1,8 @@
+// Client has no caller until the TUI wiring in #1130 lands.
+#![allow(dead_code)]
+
+mod mcp_client;
+
 use std::io;
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
