@@ -218,3 +218,4 @@ GRAPH_REPORT.md
 .claude/settings.json.graphify-bak
 config_test/workdays-3.json
 ats-tui/target/
+ats-tui.toml
