@@ -90,12 +90,12 @@ fn resolve_config_path(path: &Path, root: &Path) -> PathBuf {
 }
 
 /// Loads config for startup; `Err` is a fatal message for a bad arg or a missing explicit file.
-fn load_startup_config(args: &[String]) -> Result<(config::LayoutSection, Vec<String>), String> {
+fn load_startup_config(args: &[String]) -> Result<(config::Config, Vec<String>), String> {
     let explicit = config_arg(args)?.map(|path| resolve_config_path(&path, &repo_root()));
     let default = repo_root().join(DEFAULT_CONFIG_FILE);
     let (config, message) =
         config::load_or_default(explicit.as_deref(), &default).map_err(|e| e.to_string())?;
-    Ok((config.into_layout(), message.into_iter().collect()))
+    Ok((config, message.into_iter().collect()))
 }
 
 fn build_command(spec: &str) -> Option<ProcessCommand> {
@@ -109,10 +109,13 @@ fn build_command(spec: &str) -> Option<ProcessCommand> {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     // Exits before ratatui::init so the error prints to a normal terminal, not raw mode.
-    let (layout, startup) = load_startup_config(&args).unwrap_or_else(|message| {
+    let (config, mut startup) = load_startup_config(&args).unwrap_or_else(|message| {
         eprintln!("error: {message}");
         std::process::exit(2);
     });
+    let (matcher, matcher_message) = matcher::build_matcher(&config.suggest.matcher);
+    startup.extend(matcher_message);
+    let layout = config.into_layout();
     install_panic_hook();
     let runtime = Runtime::new()?;
     // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task.
@@ -121,6 +124,7 @@ fn main() -> io::Result<()> {
     spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
     let mut app = App {
         layout,
+        matcher,
         ..App::default()
     };
     app.push_startup(&startup);
@@ -351,6 +355,31 @@ mod tests {
         let mut app = App::default();
         app.push_startup(&messages);
         assert!(app.response[0].contains("cfg.toml"), "{:?}", app.response);
+        std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
+    }
+
+    #[test]
+    fn startup_config_carries_matcher_name_without_message() {
+        let path = temp_config("matcher-ok", "[suggest]\nmatcher = \"substring\"\n");
+        let (config, messages) = load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
+            .expect("valid file loads");
+        assert_eq!(config.suggest.matcher, "substring");
+        assert!(messages.is_empty(), "{messages:?}");
+        std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
+    }
+
+    #[test]
+    fn startup_unknown_matcher_appends_exact_fallback_message() {
+        let path = temp_config("matcher-bogus", "[suggest]\nmatcher = \"foo\"\n");
+        let (config, mut startup) =
+            load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
+                .expect("valid file loads");
+        let (_, matcher_message) = matcher::build_matcher(&config.suggest.matcher);
+        startup.extend(matcher_message);
+        assert_eq!(
+            startup,
+            vec!["unknown matcher `foo`, using nucleo".to_owned()]
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
     }
 
