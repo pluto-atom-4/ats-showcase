@@ -1,5 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::config::LayoutSection;
 use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
@@ -96,6 +97,7 @@ pub struct App {
     pub candidates: Vec<String>,
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
+    pub layout: LayoutSection,
 }
 
 impl Default for App {
@@ -111,6 +113,7 @@ impl Default for App {
             candidates: vec!["stats".to_owned(), "query".to_owned()],
             suggestions: None,
             floating: None,
+            layout: LayoutSection::builtin(),
         }
     }
 }

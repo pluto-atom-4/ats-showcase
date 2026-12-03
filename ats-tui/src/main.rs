@@ -89,12 +89,12 @@ fn resolve_config_path(path: &Path, root: &Path) -> PathBuf {
 }
 
 /// Loads config for startup; `Err` is a fatal message for a bad arg or a missing explicit file.
-fn load_startup_config(args: &[String]) -> Result<Vec<String>, String> {
+fn load_startup_config(args: &[String]) -> Result<(config::LayoutSection, Vec<String>), String> {
     let explicit = config_arg(args)?.map(|path| resolve_config_path(&path, &repo_root()));
     let default = repo_root().join(DEFAULT_CONFIG_FILE);
-    let (_config, message) =
+    let (config, message) =
         config::load_or_default(explicit.as_deref(), &default).map_err(|e| e.to_string())?;
-    Ok(message.into_iter().collect())
+    Ok((config.into_layout(), message.into_iter().collect()))
 }
 
 fn build_command(spec: &str) -> Option<ProcessCommand> {
@@ -108,7 +108,7 @@ fn build_command(spec: &str) -> Option<ProcessCommand> {
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     // Exits before ratatui::init so the error prints to a normal terminal, not raw mode.
-    let startup = load_startup_config(&args).unwrap_or_else(|message| {
+    let (layout, startup) = load_startup_config(&args).unwrap_or_else(|message| {
         eprintln!("error: {message}");
         std::process::exit(2);
     });
@@ -118,7 +118,10 @@ fn main() -> io::Result<()> {
     let _guard = runtime.enter();
     let quit = Arc::new(AtomicBool::new(false));
     spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
-    let mut app = App::default();
+    let mut app = App {
+        layout,
+        ..App::default()
+    };
     app.push_startup(&startup);
     let client = start_server(&runtime, &mut app).map(Arc::new);
     let mut calls = Calls::new();
@@ -341,7 +344,7 @@ mod tests {
     #[test]
     fn startup_invalid_config_message_lands_in_response_pane() {
         let path = temp_config("invalid", "[test_section\n");
-        let messages = load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
+        let (_, messages) = load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
             .expect("invalid file is not fatal");
         assert_eq!(messages.len(), 1);
         let mut app = App::default();

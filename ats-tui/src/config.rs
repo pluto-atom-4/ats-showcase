@@ -1,19 +1,236 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::de::{self, Deserializer};
 use serde::Deserialize;
 use thiserror::Error;
+use toml::{Table, Value};
 
-#[derive(Debug, Deserialize, Default, PartialEq)]
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Config {
-    #[serde(default)]
     pub test_section: TestSection,
+    pub layout: Option<LayoutSection>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            test_section: TestSection::default(),
+            layout: Some(LayoutSection::builtin()),
+        }
+    }
+}
+
+impl Config {
+    pub fn into_layout(self) -> LayoutSection {
+        self.layout.unwrap_or_else(LayoutSection::builtin)
+    }
 }
 
 #[derive(Debug, Deserialize, Default, PartialEq)]
 pub struct TestSection {
     #[serde(default)]
     pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayoutSection {
+    pub direction: Option<Direction>,
+    pub panes: Vec<Cell>,
+}
+
+/// One slot of a group: a pane or a pair, sized as a percentage of its parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cell {
+    pub size: u16,
+    pub node: Node,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Node {
+    Pane(&'static str),
+    Group(Vec<Cell>),
+}
+
+const PANE_NAMES: [&str; 3] = ["prompt", "response", "sessions"];
+const SHAPE_MSG: &str =
+    "layout panes must be 3 entries in a row, or 2 entries: one pane and one pair";
+const DIRECTION_MSG: &str = "direction must be \"horizontal\" or \"vertical\"";
+
+impl LayoutSection {
+    pub fn builtin() -> Self {
+        Self {
+            direction: None,
+            panes: vec![
+                Cell {
+                    size: 30,
+                    node: Node::Pane("prompt"),
+                },
+                Cell {
+                    size: 50,
+                    node: Node::Pane("response"),
+                },
+                Cell {
+                    size: 20,
+                    node: Node::Pane("sessions"),
+                },
+            ],
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for LayoutSection {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        parse_layout(&raw).map_err(<D::Error as de::Error>::custom)
+    }
+}
+
+/// Validates in fixed order (shape, names, sizes, sums, direction); first error wins.
+fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
+    let table = raw.as_table().ok_or("layout must be a table")?;
+    let entries = table
+        .get("panes")
+        .and_then(Value::as_array)
+        .ok_or(SHAPE_MSG)?;
+    let nodes = shape(entries)?;
+    let mut seen: Vec<&'static str> = Vec::new();
+    for leaf in leaf_tables(&nodes) {
+        let name = pane_name(leaf)?;
+        if seen.contains(&name) {
+            return Err(format!("pane `{name}` appears more than once"));
+        }
+        seen.push(name);
+    }
+    let panes = nodes
+        .iter()
+        .map(build_cell)
+        .collect::<Result<Vec<_>, _>>()?;
+    if sum_of(&panes) != 100 {
+        return Err(format!("root sizes sum to {}, need 100", sum_of(&panes)));
+    }
+    for cell in &panes {
+        if let Node::Group(children) = &cell.node {
+            if sum_of(children) != 100 {
+                return Err(format!("pair sizes sum to {}, need 100", sum_of(children)));
+            }
+        }
+    }
+    let direction = parse_direction(table, &panes)?;
+    Ok(LayoutSection { direction, panes })
+}
+
+enum RawNode<'a> {
+    Single(&'a Table),
+    Pair(&'a Table, [&'a Table; 2]),
+}
+
+fn shape(entries: &[Value]) -> Result<Vec<RawNode<'_>>, String> {
+    let tables = entries
+        .iter()
+        .map(|entry| entry.as_table().ok_or(SHAPE_MSG))
+        .collect::<Result<Vec<_>, _>>()?;
+    let pairs = tables.iter().filter(|t| t.contains_key("panes")).count();
+    match (tables.len(), pairs) {
+        (3, 0) => Ok(tables.into_iter().map(RawNode::Single).collect()),
+        (2, 1) => tables
+            .into_iter()
+            .map(|table| match table.get("panes") {
+                None => Ok(RawNode::Single(table)),
+                Some(children) => Ok(RawNode::Pair(table, pair_children(children)?)),
+            })
+            .collect(),
+        _ => Err(SHAPE_MSG.to_owned()),
+    }
+}
+
+fn pair_children(value: &Value) -> Result<[&Table; 2], String> {
+    let kids = value
+        .as_array()
+        .ok_or(SHAPE_MSG)?
+        .iter()
+        .map(|kid| {
+            kid.as_table()
+                .filter(|t| !t.contains_key("panes"))
+                .ok_or(SHAPE_MSG)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    <[&Table; 2]>::try_from(kids).map_err(|_| SHAPE_MSG.to_owned())
+}
+
+fn leaf_tables<'a>(nodes: &[RawNode<'a>]) -> Vec<&'a Table> {
+    nodes
+        .iter()
+        .flat_map(|node| match node {
+            RawNode::Single(table) => vec![*table],
+            RawNode::Pair(_, kids) => kids.to_vec(),
+        })
+        .collect()
+}
+
+fn pane_name(table: &Table) -> Result<&'static str, String> {
+    let value = table.get("name").ok_or("pane name missing")?;
+    PANE_NAMES
+        .iter()
+        .copied()
+        .find(|known| value.as_str() == Some(*known))
+        .ok_or_else(|| format!("unknown pane name {value}, expected prompt, response or sessions"))
+}
+
+fn build_cell(node: &RawNode) -> Result<Cell, String> {
+    match node {
+        RawNode::Single(table) => leaf_cell(table),
+        RawNode::Pair(table, kids) => {
+            let [first, second] = *kids;
+            let label = format!("pair `{}` and `{}`", pane_name(first)?, pane_name(second)?);
+            Ok(Cell {
+                size: size_of(table, &label)?,
+                node: Node::Group(vec![leaf_cell(first)?, leaf_cell(second)?]),
+            })
+        }
+    }
+}
+
+fn leaf_cell(table: &Table) -> Result<Cell, String> {
+    let name = pane_name(table)?;
+    Ok(Cell {
+        size: size_of(table, &format!("pane `{name}`"))?,
+        node: Node::Pane(name),
+    })
+}
+
+fn size_of(table: &Table, label: &str) -> Result<u16, String> {
+    table
+        .get("size")
+        .and_then(Value::as_integer)
+        .and_then(|n| u16::try_from(n).ok())
+        .filter(|size| (1..=100).contains(size))
+        .ok_or_else(|| format!("size of {label} must be a whole number from 1 to 100"))
+}
+
+fn sum_of(cells: &[Cell]) -> u32 {
+    cells.iter().map(|cell| u32::from(cell.size)).sum()
+}
+
+fn parse_direction(table: &Table, panes: &[Cell]) -> Result<Option<Direction>, String> {
+    let direction = match table.get("direction").map(Value::as_str) {
+        None => None,
+        Some(Some("horizontal")) => Some(Direction::Horizontal),
+        Some(Some("vertical")) => Some(Direction::Vertical),
+        Some(_) => return Err(DIRECTION_MSG.to_owned()),
+    };
+    let has_pair = panes.iter().any(|cell| matches!(cell.node, Node::Group(_)));
+    if direction.is_none() && has_pair {
+        return Err("pair layout needs direction = \"horizontal\" or \"vertical\"".to_owned());
+    }
+    Ok(direction)
 }
 
 #[derive(Debug, Error)]
@@ -178,7 +395,160 @@ mod tests {
             Config::default(),
             Config {
                 test_section: TestSection { value: None },
+                layout: Some(LayoutSection::builtin()),
             }
         );
+    }
+
+    fn section(direction: Option<&str>, panes: &str) -> String {
+        let direction = direction
+            .map(|d| format!("direction = \"{d}\"\n"))
+            .unwrap_or_default();
+        format!("[layout]\n{direction}panes = [{panes}]\n")
+    }
+
+    #[test]
+    fn absent_layout_section_equals_default_layout() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.layout, Config::default().layout);
+        assert_eq!(config.into_layout(), LayoutSection::builtin());
+    }
+
+    #[test]
+    fn layout_section_validation_table() {
+        const FLAT_3: &str = r#"{ name = "prompt", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#;
+        const PAIR: &str = r#"{ name = "sessions", size = 25 }, { size = 75, panes = [{ name = "response", size = 85 }, { name = "prompt", size = 15 }] }"#;
+        let cases: Vec<(&str, String, Option<&str>)> = vec![
+            ("good flat", section(Some("horizontal"), FLAT_3), None),
+            ("good flat no direction", section(None, FLAT_3), None),
+            ("good pair", section(Some("horizontal"), PAIR), None),
+            (
+                "root sum 90",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 10 }"#,
+                ),
+                Some("root sizes sum to 90"),
+            ),
+            (
+                "pair sum 95",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "sessions", size = 25 }, { size = 75, panes = [{ name = "response", size = 85 }, { name = "prompt", size = 10 }] }"#,
+                ),
+                Some("pair sizes sum to 95"),
+            ),
+            (
+                "size 0",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = 30 }, { name = "response", size = 0 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("`response`"),
+            ),
+            (
+                "size 101",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = 101 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("`prompt`"),
+            ),
+            (
+                "negative size",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = -5 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("`prompt`"),
+            ),
+            (
+                "float size",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = 30.0 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("`prompt`"),
+            ),
+            (
+                "unknown pane name",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "notes", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("unknown pane name"),
+            ),
+            (
+                "duplicate pane name",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = 30 }, { name = "prompt", size = 50 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("appears more than once"),
+            ),
+            (
+                "missing pane name",
+                section(
+                    Some("horizontal"),
+                    r#"{ size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#,
+                ),
+                Some("pane name missing"),
+            ),
+            (
+                "pair without direction",
+                section(None, PAIR),
+                Some("pair layout needs direction"),
+            ),
+            (
+                "invalid direction",
+                section(Some("diagonal"), FLAT_3),
+                Some("direction must be"),
+            ),
+            (
+                "two leaves only",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "prompt", size = 50 }, { name = "response", size = 50 }"#,
+                ),
+                Some("layout panes must be"),
+            ),
+            (
+                "pair inside pair",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "sessions", size = 25 }, { size = 75, panes = [{ name = "response", size = 85 }, { size = 15, panes = [{ name = "prompt", size = 100 }] }] }"#,
+                ),
+                Some("layout panes must be"),
+            ),
+            (
+                "two pairs",
+                section(
+                    Some("horizontal"),
+                    r#"{ size = 50, panes = [{ name = "response", size = 50 }, { name = "prompt", size = 50 }] }, { size = 50, panes = [{ name = "sessions", size = 100 }, { name = "sessions", size = 100 }] }"#,
+                ),
+                Some("layout panes must be"),
+            ),
+        ];
+        for (label, body, expected) in cases {
+            match (toml::from_str::<Config>(&body), expected) {
+                (Ok(_), None) => {}
+                (Err(err), Some(substr)) => {
+                    assert!(err.to_string().contains(substr), "{label}: {err}");
+                }
+                (result, expected) => panic!("{label}: expected {expected:?}, got {result:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_layout_section_gives_builtin_and_one_message() {
+        let dir = TempDir::new("badlayout");
+        let body = section(None, r#"{ name = "notes", size = 100 }"#);
+        let path = dir.write("layout.toml", &body);
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config.into_layout(), LayoutSection::builtin());
+        let message = message.expect("one message for invalid layout");
+        assert!(message.contains("layout.toml"), "{message}");
+        assert!(message.contains("layout"), "{message}");
     }
 }
