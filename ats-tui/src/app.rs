@@ -114,6 +114,13 @@ impl App {
         self.pending.take()
     }
 
+    /// Adds startup notices to the Response pane, one line each, in the given order.
+    pub fn push_startup(&mut self, messages: &[String]) {
+        for message in messages {
+            self.response.extend(message.lines().map(str::to_owned));
+        }
+    }
+
     /// Applies a finished call: replaces the waiting marker with its text or error.
     pub fn finish_call(&mut self, outcome: Result<String, String>) {
         let waiting = self
@@ -453,6 +460,16 @@ mod tests {
         assert_eq!(app.prompt, "stats");
         assert!(app.response.is_empty());
         assert_eq!(app.take_pending(), None);
+    }
+
+    #[test]
+    fn push_startup_appends_each_message_in_order() {
+        let mut app = App::default();
+        app.push_startup(&["first".to_owned(), "second\nsplit".to_owned()]);
+        assert_eq!(
+            app.response,
+            vec!["first".to_owned(), "second".to_owned(), "split".to_owned()]
+        );
     }
 
     #[test]
