@@ -4,6 +4,7 @@ use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
 const WAITING_HINT: &str = "[waiting...]";
+const FLOATING_PAGE: i16 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -78,6 +79,12 @@ pub struct Suggestions {
     pub selected: usize,
 }
 
+pub struct FloatingWindow {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub scroll: u16,
+}
+
 pub struct App {
     pub focus: Focus,
     pub prompt: String,
@@ -88,6 +95,7 @@ pub struct App {
     pub busy: bool,
     pub candidates: Vec<String>,
     pub suggestions: Option<Suggestions>,
+    pub floating: Option<(FloatingWindow, Focus)>,
 }
 
 impl Default for App {
@@ -102,6 +110,7 @@ impl Default for App {
             busy: false,
             candidates: vec!["stats".to_owned(), "query".to_owned()],
             suggestions: None,
+            floating: None,
         }
     }
 }
@@ -114,6 +123,10 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             self.should_quit = true;
+            return;
+        }
+        if self.floating.is_some() {
+            self.handle_floating_key(key.code);
             return;
         }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -138,6 +151,45 @@ impl App {
                 self.refresh_suggestions();
             }
             _ => {}
+        }
+    }
+
+    /// Modal: only Esc, Up/Down and PageUp/PageDown act while the window is open.
+    fn handle_floating_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc => self.close_floating(),
+            KeyCode::Up => self.scroll_floating(-1),
+            KeyCode::Down => self.scroll_floating(1),
+            KeyCode::PageUp => self.scroll_floating(-FLOATING_PAGE),
+            KeyCode::PageDown => self.scroll_floating(FLOATING_PAGE),
+            _ => {}
+        }
+    }
+
+    fn scroll_floating(&mut self, step: i16) {
+        if let Some((window, _)) = self.floating.as_mut() {
+            window.scroll = window.scroll.saturating_add_signed(step);
+        }
+    }
+
+    // Keeps the pane focused before the first open, so a re-open cannot overwrite it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn open_floating(&mut self, title: &str, text: &str) {
+        let focus = self
+            .floating
+            .as_ref()
+            .map_or(self.focus, |(_, focus)| *focus);
+        let window = FloatingWindow {
+            title: title.to_owned(),
+            lines: text.lines().map(str::to_owned).collect(),
+            scroll: 0,
+        };
+        self.floating = Some((window, focus));
+    }
+
+    pub fn close_floating(&mut self) {
+        if let Some((_, focus)) = self.floating.take() {
+            self.focus = focus;
         }
     }
 
@@ -661,5 +713,106 @@ mod tests {
         app.handle_key(press(KeyCode::Backspace));
         assert_eq!(app.prompt, "qu");
         assert!(app.suggestions.is_some());
+    }
+
+    fn demo_lines(count: usize) -> String {
+        (0..count)
+            .map(|i| format!("line {i:02}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn scroll_of(app: &App) -> u16 {
+        app.floating.as_ref().expect("floating open").0.scroll
+    }
+
+    #[test]
+    fn open_splits_text_into_lines_and_esc_restores_focus() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        assert_eq!(app.focus, Focus(1));
+        app.open_floating("Demo", "first\nsecond");
+        let (window, focus) = app.floating.as_ref().unwrap();
+        assert_eq!(window.title, "Demo");
+        assert_eq!(window.lines, vec!["first", "second"]);
+        assert_eq!(*focus, Focus(1));
+        app.handle_key(alt('3'));
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.floating.is_none());
+        assert_eq!(app.focus, Focus(1));
+    }
+
+    #[test]
+    fn reopen_while_open_keeps_original_focus() {
+        let mut app = App::default();
+        app.handle_key(alt('3'));
+        app.open_floating("A", "x");
+        app.open_floating("B", "y");
+        app.close_floating();
+        assert_eq!(app.focus, Focus(2));
+    }
+
+    #[test]
+    fn keys_are_swallowed_while_floating_open() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        app.open_floating("Demo", "body");
+        app.handle_key(press(KeyCode::Char('x')));
+        app.handle_key(press(KeyCode::Backspace));
+        app.handle_key(press(KeyCode::Tab));
+        app.handle_key(press(KeyCode::Enter));
+        app.handle_key(alt('1'));
+        app.handle_key(alt('3'));
+        app.handle_key(alt('q'));
+        assert_eq!(app.prompt, "");
+        assert_eq!(app.focus, Focus(1));
+        assert!(app.response.is_empty());
+        assert!(app.pending.is_none());
+        assert!(!app.should_quit);
+        assert!(app.floating.is_some());
+    }
+
+    #[test]
+    fn ctrl_c_quits_while_floating_open() {
+        let mut app = App::default();
+        app.open_floating("Demo", "body");
+        app.handle_key(ctrl('c'));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn suggestions_stay_frozen_while_floating_open() {
+        let mut app = App {
+            prompt: "qu".to_owned(),
+            ..App::default()
+        };
+        app.refresh_suggestions();
+        app.open_floating("Demo", "body");
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "qu");
+        assert_eq!(app.suggestions.as_ref().unwrap().selected, 0);
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.floating.is_none());
+        assert!(app.suggestions.is_some());
+    }
+
+    #[test]
+    fn up_down_page_scroll_and_clamp_at_zero() {
+        let mut app = App::default();
+        app.open_floating("Demo", &demo_lines(30));
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(scroll_of(&app), 0);
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(scroll_of(&app), 2);
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(scroll_of(&app), 1);
+        app.handle_key(press(KeyCode::PageDown));
+        assert_eq!(scroll_of(&app), 11);
+        app.handle_key(press(KeyCode::PageUp));
+        assert_eq!(scroll_of(&app), 1);
+        app.handle_key(press(KeyCode::PageUp));
+        assert_eq!(scroll_of(&app), 0);
     }
 }
