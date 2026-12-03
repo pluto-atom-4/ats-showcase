@@ -5,6 +5,17 @@ use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
+const HELP_TEXT: &str = "Commands:\n\
+stats\n\
+query <keyword> [min_score]\n\
+Keys:\n\
+Enter submit (prompt focused)\n\
+Tab accept suggestion (list open)\n\
+Alt+1/2/3 focus prompt/response/sessions\n\
+Alt+h this help\n\
+Alt+q quit\n\
+Ctrl+C quit\n\
+Help window: Esc close, Up/Down/PageUp/PageDown scroll";
 const WAITING_HINT: &str = "[waiting...]";
 const FLOATING_PAGE: i16 = 10;
 
@@ -138,6 +149,7 @@ impl App {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Char('q') if alt => self.should_quit = true,
+            KeyCode::Char('h') if alt => self.open_floating("Help", HELP_TEXT),
             KeyCode::Char(c) if alt && c.is_ascii_digit() => {
                 if let Some(index) = focus_for_digit(c, PANES) {
                     self.focus = Focus(index);
@@ -179,7 +191,6 @@ impl App {
     }
 
     // Keeps the pane focused before the first open, so a re-open cannot overwrite it.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open_floating(&mut self, title: &str, text: &str) {
         let focus = self
             .floating
