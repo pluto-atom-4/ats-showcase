@@ -49,14 +49,10 @@ fn draw_floating(frame: &mut Frame, window: &FloatingWindow, area: Rect) {
     );
 }
 
-/// Below `NARROW_WIDTH` a pair layout or a flat layout without direction uses the fixed narrow stack.
+/// An explicit `direction` always wins; without one, width below `NARROW_WIDTH` uses the narrow stack.
 pub fn pane_areas(area: Rect, layout: &LayoutSection) -> HashMap<&'static str, Rect> {
-    let has_pair = layout
-        .panes
-        .iter()
-        .any(|cell| matches!(cell.node, Node::Group(_)));
     let narrow = area.width < NARROW_WIDTH;
-    if narrow && (has_pair || layout.direction.is_none()) {
+    if narrow && layout.direction.is_none() {
         return narrow_stack(area);
     }
     let mut areas = HashMap::new();
@@ -225,11 +221,17 @@ panes = [
     }
 
     #[test]
-    fn pair_shape_at_79_uses_narrow_stack() {
-        let areas = pane_areas(Rect::new(0, 0, 79, 30), &layout_from(PAIR));
-        assert_eq!(areas["prompt"], Rect::new(0, 0, 79, 12));
-        assert_eq!(areas["response"], Rect::new(0, 12, 79, 12));
-        assert_eq!(areas["sessions"], Rect::new(0, 24, 79, 6));
+    fn pair_shape_at_79_honors_direction_and_tiles_area() {
+        let area = Rect::new(0, 0, 79, 30);
+        let areas = pane_areas(area, &layout_from(PAIR));
+        let (sessions, response, prompt) = (areas["sessions"], areas["response"], areas["prompt"]);
+        assert_eq!(sessions, Rect::new(0, 0, 20, 30));
+        assert_eq!((response.x, response.width), (20, 59));
+        assert_eq!((prompt.x, prompt.width), (20, 59));
+        assert_eq!(response.y, 0);
+        assert_eq!(response.bottom(), prompt.y);
+        assert_eq!(prompt.bottom(), 30);
+        assert_eq!(sessions.width + response.width, area.width);
     }
 
     #[test]
@@ -288,14 +290,6 @@ panes = [
         assert_eq!(b.y, a.bottom());
         assert_eq!(c.y, b.bottom());
         assert_eq!((b.x, c.x), (0, 0));
-    }
-
-    #[test]
-    fn width_79_stacks_and_80_is_wide() {
-        let [_, b79, _] = default_areas(79, 30);
-        assert_eq!(b79.x, 0);
-        let [_, b80, _] = default_areas(80, 30);
-        assert_ne!(b80.x, 0);
     }
 
     #[test]
