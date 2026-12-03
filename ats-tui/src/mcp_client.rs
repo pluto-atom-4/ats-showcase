@@ -1,4 +1,3 @@
-#[cfg(test)]
 use std::ffi::OsStr;
 use std::process::Stdio;
 
@@ -36,7 +35,8 @@ pub struct McpClient {
 
 impl McpClient {
     /// Starts cmd as a child process and completes the MCP stdio handshake.
-    #[cfg(test)]
+    // Public helper for callers that need no env or cwd; the binary uses from_command.
+    #[allow(dead_code)]
     pub async fn spawn<I, S>(cmd: &str, args: I) -> Result<Self>
     where
         I: IntoIterator<Item = S>,
