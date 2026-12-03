@@ -1,5 +1,6 @@
 mod app;
 mod mcp_client;
+mod suggest;
 mod ui;
 
 use std::env;
