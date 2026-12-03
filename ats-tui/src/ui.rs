@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
 use ratatui::Frame;
 
@@ -53,13 +54,42 @@ fn split_constraints(count: usize, wide: bool) -> Vec<Constraint> {
 
 fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
     match id {
-        "prompt" => Paragraph::new(app.prompt.as_str()),
+        "prompt" => prompt_body(app),
         "response" => Paragraph::new(app.response.join("\n")).wrap(Wrap { trim: false }),
         "sessions" if app.sessions.is_empty() => Paragraph::new("(no sessions)"),
         "sessions" => Paragraph::new(app.sessions.join("\n")),
         // ids must match PANES entries; an unknown id renders blank
         _ => Paragraph::new(""),
     }
+}
+
+// The input line comes first so list rows that overflow the pane are clipped, never the input.
+fn prompt_body(app: &App) -> Paragraph<'_> {
+    let mut lines = vec![Line::from(app.prompt.as_str())];
+    if let Some(list) = &app.suggestions {
+        lines.extend(list.matches.iter().enumerate().map(|(row, m)| {
+            suggestion_line(
+                &app.candidates[m.index],
+                &m.highlights,
+                row == list.selected,
+            )
+        }));
+    }
+    Paragraph::new(lines)
+}
+
+fn suggestion_line(candidate: &str, highlights: &[usize], selected: bool) -> Line<'static> {
+    let marker = if selected { "> " } else { "  " };
+    let mut spans = vec![Span::raw(marker)];
+    spans.extend(candidate.chars().enumerate().map(|(i, c)| {
+        let style = if highlights.contains(&i) {
+            Style::new().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        Span::styled(c.to_string(), style)
+    }));
+    Line::from(spans)
 }
 
 fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
@@ -225,5 +255,45 @@ mod tests {
         let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
         assert!(all.contains("assessment line"));
         assert!(all.contains("session-1"));
+    }
+
+    fn prompt_app(prompt: &str) -> App {
+        let mut app = App {
+            prompt: prompt.to_owned(),
+            ..App::default()
+        };
+        app.refresh_suggestions();
+        app
+    }
+
+    #[test]
+    fn narrow_prompt_pane_shows_suggestion_with_marker() {
+        let app = prompt_app("qu");
+        let area = Rect::new(0, 0, 20, 6);
+        let mut buffer = Buffer::empty(area);
+        pane_body(&app, "prompt")
+            .block(pane_block("Prompt", true))
+            .render(area, &mut buffer);
+        assert!(row_text(&buffer, 1).starts_with("│qu"));
+        assert!(
+            row_text(&buffer, 2).contains("> query"),
+            "{}",
+            row_text(&buffer, 2)
+        );
+        assert!(buffer[(3, 2)].modifier.contains(Modifier::BOLD));
+        assert!(!(1..5).any(|y| row_text(&buffer, y).contains("stats")));
+    }
+
+    #[test]
+    fn one_row_prompt_pane_draws_input_and_no_list_row() {
+        let app = prompt_app("qu");
+        let area = Rect::new(0, 0, 20, 3);
+        let mut buffer = Buffer::empty(area);
+        pane_body(&app, "prompt")
+            .block(pane_block("Prompt", false))
+            .render(area, &mut buffer);
+        assert!(row_text(&buffer, 1).starts_with("│qu"));
+        assert!(!row_text(&buffer, 1).contains("query"));
+        assert!(!row_text(&buffer, 2).contains("query"));
     }
 }

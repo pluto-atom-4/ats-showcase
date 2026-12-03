@@ -1,5 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::suggest;
+
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
 const WAITING_HINT: &str = "[waiting...]";
 
@@ -71,7 +73,11 @@ pub fn focus_for_digit(c: char, panes: &[PaneDef]) -> Option<usize> {
     }
 }
 
-#[derive(Debug, Default)]
+pub struct Suggestions {
+    pub matches: Vec<suggest::RankedMatch>,
+    pub selected: usize,
+}
+
 pub struct App {
     pub focus: Focus,
     pub prompt: String,
@@ -80,6 +86,24 @@ pub struct App {
     pub should_quit: bool,
     pub pending: Option<Command>,
     pub busy: bool,
+    pub candidates: Vec<String>,
+    pub suggestions: Option<Suggestions>,
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self {
+            focus: Focus::default(),
+            prompt: String::new(),
+            response: Vec::new(),
+            sessions: Vec::new(),
+            should_quit: false,
+            pending: None,
+            busy: false,
+            candidates: vec!["stats".to_owned(), "query".to_owned()],
+            suggestions: None,
+        }
+    }
 }
 
 impl App {
@@ -101,11 +125,45 @@ impl App {
                 }
             }
             KeyCode::Enter if self.focus == PROMPT_FOCUS && !self.busy => self.submit(),
-            KeyCode::Char(c) if !ctrl && !alt => self.prompt.push(c),
+            KeyCode::Tab if self.suggestions.is_some() => self.accept_suggestion(),
+            KeyCode::Esc if self.suggestions.is_some() => self.suggestions = None,
+            KeyCode::Up if self.suggestions.is_some() => self.move_selection(-1),
+            KeyCode::Down if self.suggestions.is_some() => self.move_selection(1),
+            KeyCode::Char(c) if !ctrl && !alt => {
+                self.prompt.push(c);
+                self.refresh_suggestions();
+            }
             KeyCode::Backspace if !alt => {
                 self.prompt.pop();
+                self.refresh_suggestions();
             }
             _ => {}
+        }
+    }
+
+    /// Recomputes the suggestion list from the prompt; an empty prompt or no match hides it.
+    pub fn refresh_suggestions(&mut self) {
+        let matches = suggest::rank(&self.prompt, &self.candidates);
+        self.suggestions =
+            (!self.prompt.is_empty() && !matches.is_empty()).then_some(Suggestions {
+                matches,
+                selected: 0,
+            });
+    }
+
+    fn move_selection(&mut self, step: isize) {
+        if let Some(list) = self.suggestions.as_mut() {
+            let last = list.matches.len().saturating_sub(1);
+            list.selected = list.selected.saturating_add_signed(step).min(last);
+        }
+    }
+
+    // Tab fills the prompt but must close the list explicitly: the filled text still matches itself.
+    fn accept_suggestion(&mut self) {
+        if let Some(list) = self.suggestions.take() {
+            if let Some(m) = list.matches.get(list.selected) {
+                self.prompt = self.candidates[m.index].clone();
+            }
         }
     }
 
@@ -139,6 +197,7 @@ impl App {
 
     fn submit(&mut self) {
         let line = std::mem::take(&mut self.prompt);
+        self.suggestions = None;
         self.response.push(format!("> {line}"));
         let command = parse_command(&line);
         if command == Command::Usage {
@@ -482,5 +541,125 @@ mod tests {
         );
         app.handle_key(release);
         assert_eq!(app.prompt, "");
+    }
+
+    fn selected(app: &App) -> Option<usize> {
+        app.suggestions.as_ref().map(|s| s.selected)
+    }
+
+    #[test]
+    fn typing_qu_opens_list_with_query_first() {
+        let mut app = App::default();
+        type_line(&mut app, "qu");
+        let list = app.suggestions.as_ref().expect("list open");
+        assert_eq!(list.matches[0].index, 1);
+        assert_eq!(list.selected, 0);
+    }
+
+    #[test]
+    fn zz_yields_no_list() {
+        let mut app = App::default();
+        type_line(&mut app, "zz");
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn empty_prompt_yields_no_list() {
+        let mut app = App::default();
+        type_line(&mut app, "q");
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(app.prompt, "");
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn tab_fills_prompt_without_submitting_and_closes_list() {
+        let mut app = App::default();
+        type_line(&mut app, "qu");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "query");
+        assert!(app.suggestions.is_none());
+        assert_eq!(app.take_pending(), None);
+        assert!(app.response.is_empty());
+    }
+
+    #[test]
+    fn tab_with_no_list_does_nothing() {
+        let mut app = App::default();
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "");
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn list_reopens_on_next_keystroke_after_tab() {
+        let mut app = App::default();
+        type_line(&mut app, "qu");
+        app.handle_key(press(KeyCode::Tab));
+        assert!(app.suggestions.is_none());
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(app.prompt, "quer");
+        assert!(app.suggestions.is_some());
+    }
+
+    #[test]
+    fn enter_submits_prompt_as_typed_not_suggestion() {
+        let mut app = App::default();
+        type_line(&mut app, "qu");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.take_pending(), Some(Command::Usage));
+        assert_eq!(app.response, vec!["> qu".to_owned(), USAGE_HINT.to_owned()]);
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn esc_closes_list_without_changing_prompt() {
+        let mut app = App::default();
+        type_line(&mut app, "qu");
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.suggestions.is_none());
+        assert_eq!(app.prompt, "qu");
+        app.handle_key(press(KeyCode::Esc));
+        assert_eq!(app.prompt, "qu");
+    }
+
+    #[test]
+    fn up_down_clamp_at_both_ends() {
+        let mut app = App {
+            candidates: vec!["stats".to_owned(), "stash".to_owned()],
+            ..App::default()
+        };
+        type_line(&mut app, "st");
+        assert_eq!(selected(&app), Some(0));
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(selected(&app), Some(0));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(selected(&app), Some(1));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(selected(&app), Some(1));
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(selected(&app), Some(0));
+    }
+
+    #[test]
+    fn up_down_without_list_change_nothing() {
+        let mut app = App::default();
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "");
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn non_matching_char_closes_list_and_backspace_reopens_it() {
+        let mut app = App::default();
+        type_line(&mut app, "qu");
+        assert!(app.suggestions.is_some());
+        app.handle_key(press(KeyCode::Char('z')));
+        assert_eq!(app.prompt, "quz");
+        assert!(app.suggestions.is_none());
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(app.prompt, "qu");
+        assert!(app.suggestions.is_some());
     }
 }
