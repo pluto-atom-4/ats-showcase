@@ -49,11 +49,26 @@ impl McpClient {
 
     /// Like spawn but takes a prepared command, e.g. to set environment variables.
     pub async fn from_command(command: Command) -> Result<Self> {
+        Self::serve(Self::spawn_transport(command)?).await
+    }
+
+    #[cfg(test)]
+    async fn from_command_with_pid(command: Command) -> Result<(Self, u32)> {
+        let transport = Self::spawn_transport(command)?;
+        let pid = transport.id().expect("child has a pid right after spawn");
+        Ok((Self::serve(transport).await?, pid))
+    }
+
+    fn spawn_transport(command: Command) -> Result<TokioChildProcess> {
         // stderr is nulled because an inherited stderr would write over the ratatui screen.
         let (transport, _stderr) = TokioChildProcess::builder(command)
             .stderr(Stdio::null())
             .spawn()
             .map_err(McpClientError::Spawn)?;
+        Ok(transport)
+    }
+
+    async fn serve(transport: TokioChildProcess) -> Result<Self> {
         let service =
             ().serve(transport)
                 .await
@@ -106,6 +121,40 @@ fn collect_text(result: &CallToolResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    /// Answers the MCP initialize request, then `exec`s sleep so the pid is the child itself.
+    #[cfg(unix)]
+    const FAKE_SERVER: &str = r#"read line; id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/'); printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"fake","version":"0"}}}\n' "$id"; exec sleep 60"#;
+
+    #[cfg(unix)]
+    fn process_alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .arg("-0")
+            .arg(pid.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dropping_client_kills_child() {
+        let mut command = Command::new("sh");
+        command.args(["-c", FAKE_SERVER]);
+        let (client, pid) = McpClient::from_command_with_pid(command)
+            .await
+            .expect("handshake with fake server");
+        assert!(process_alive(pid), "child {pid} should run before drop");
+
+        drop(client);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while process_alive(pid) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!process_alive(pid), "child {pid} survived client drop");
+    }
 
     /// Needs uv and the repo venv; uses a throwaway empty DB under target/, never data/.
     #[tokio::test]
