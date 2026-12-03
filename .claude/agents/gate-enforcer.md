@@ -84,14 +84,13 @@ fi
 
 **Trigger:** The main thread asks for CI status of a PR after the builder pushes (end of each review round, and again before the final report). Read-only: report only, no fixes, no pushes.
 
-**Procedure:**
-1. Resolve the PR head SHA: `gh pr view <PR> --json headRefOid,statusCheckRollup`. Judge checks only on that SHA; a green run on an older SHA does not count.
-2. `gh pr checks <PR>`. Report each check as pass, fail, or pending. Pending is reported as pending, never as pass.
-3. For each failed check, once its run has completed: `gh run view <run-id> --log-failed`. Return the failing hook or step, the exact error text, and the named files and lines.
+**Procedure:** use the `ci-watch` skill (`.claude/skills/ci-watch/SKILL.md`).
+1. Run `bash .claude/scripts/ci-watch.sh <PR> --sha <pushed SHA>`. It waits on the skill's schedule (up to 15 min) and judges checks only on the head SHA; a green run on an older SHA does not count. Pending is reported as pending, never as pass.
+2. For each failed check, once its run has completed: `gh run view <run-id> --log-failed`. Return the failing hook or step, the exact error text, and the named files and lines.
    `--log-failed` output is mostly post-step cleanup tagged `UNKNOWN STEP`. Filter it out (`grep -v 'UNKNOWN STEP'`), and quote the failing step name and the `##[error]` lines.
-4. Verdict: `GREEN` (all checks pass on the head SHA), `PENDING` (any check still running or queued), or `RED` (any check failed).
+3. Verdict from the script: `GREEN` (all checks pass on the head SHA), `PENDING` (any check still running or queued at timeout), `RED` (any check failed), or `STALE`/`ERROR` (report as is).
 
-**Waiting:** This agent never waits or polls. The main thread waits (Monitor with an until-loop) and re-invokes it.
+**Waiting:** Only through `ci-watch.sh`. No hand-written sleep or `until` loops. The main thread may instead run the script in the background and re-invoke this agent once it ends.
 
 **Local pre-commit parity:** git-dependent hooks (for example `detect-secrets`, which compares against line numbers in the index) cannot run in a `git archive` copy, which has no `.git`. Reviewers run `pre-commit run --files <changed files>` in a git worktree or clone of the PR branch (`git worktree add <scratchpad>/r<round>-<PR> FETCH_HEAD`), so these hooks fail locally before CI does.
 
