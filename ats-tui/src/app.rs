@@ -1,6 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::LayoutSection;
+use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
@@ -98,11 +99,13 @@ pub struct App {
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
     pub layout: LayoutSection,
+    pub matcher: Box<dyn Matcher>,
 }
 
 impl Default for App {
     fn default() -> Self {
         Self {
+            matcher: Box::new(NucleoMatcher),
             focus: Focus::default(),
             prompt: String::new(),
             response: Vec::new(),
@@ -198,7 +201,7 @@ impl App {
 
     /// Recomputes the suggestion list from the prompt; an empty prompt or no match hides it.
     pub fn refresh_suggestions(&mut self) {
-        let matches = suggest::rank(&self.prompt, &self.candidates);
+        let matches = self.matcher.rank(&self.prompt, &self.candidates);
         self.suggestions =
             (!self.prompt.is_empty() && !matches.is_empty()).then_some(Suggestions {
                 matches,
@@ -616,6 +619,37 @@ mod tests {
         let mut app = App::default();
         type_line(&mut app, "zz");
         assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn default_app_ranks_suggestions_with_nucleo_fuzzy() {
+        let mut app = App::default();
+        type_line(&mut app, "qy");
+        let list = app.suggestions.as_ref().expect("fuzzy hit");
+        assert_eq!(list.matches[0].index, 1);
+    }
+
+    fn substring_app() -> App {
+        App {
+            matcher: Box::new(crate::matcher::SubstringMatcher),
+            ..App::default()
+        }
+    }
+
+    #[test]
+    fn injected_substring_matcher_rejects_fuzzy_only_prompt() {
+        let mut app = substring_app();
+        type_line(&mut app, "qy");
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn injected_substring_matcher_ranks_suggestions() {
+        let mut app = substring_app();
+        type_line(&mut app, "ery");
+        let list = app.suggestions.as_ref().expect("substring hit");
+        assert_eq!(list.matches[0].index, 1);
+        assert_eq!(list.matches[0].highlights, vec![2, 3, 4]);
     }
 
     #[test]
