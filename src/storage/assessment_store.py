@@ -76,10 +76,21 @@ class AssessmentStore:
                 else:
                     logger.warning(f"Unexpected error adding column {col_name}: {e}")
 
-    def _close_db(self) -> None:
-        """Close database connection."""
+    def close(self) -> None:
+        """Close the database connection."""
         if self.conn:
             self.conn.close()
+
+    def __enter__(self) -> "AssessmentStore":
+        """Return the store for use as a context manager."""
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        """Close the connection on block exit, even when the body raised."""
+        self.close()
+
+    def _close_db(self) -> None:
+        self.close()
 
     def save_assessment(
         self,

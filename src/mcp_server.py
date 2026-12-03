@@ -22,7 +22,7 @@ def query_jobs(keyword: str, min_score: int = 0) -> list[dict[str, Any]]:
     try:
         return store.search_by_keyword(keyword, min_score=min_score)
     finally:
-        store._close_db()
+        store.close()
 
 
 @mcp.tool()
@@ -32,7 +32,7 @@ def get_stats() -> dict[str, Any]:
     try:
         stats = store.get_stats()
     finally:
-        store._close_db()
+        store.close()
     return {
         "job_count": stats.get("total_assessments", 0),
         "avg_score": stats.get("avg_score", 0),
