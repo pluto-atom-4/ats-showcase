@@ -162,8 +162,10 @@ mod tests {
 
     #[test]
     fn chars_and_backspace_ignored_when_prompt_unfocused() {
-        let mut app = App::default();
-        app.prompt = "abc".to_string();
+        let mut app = App {
+            prompt: "abc".to_string(),
+            ..App::default()
+        };
         app.handle_key(press(KeyCode::Tab));
         app.handle_key(press(KeyCode::Char('x')));
         app.handle_key(press(KeyCode::Backspace));
@@ -335,8 +337,10 @@ mod tests {
 
     #[test]
     fn enter_outside_prompt_is_ignored() {
-        let mut app = App::default();
-        app.prompt = "stats".to_owned();
+        let mut app = App {
+            prompt: "stats".to_owned(),
+            ..App::default()
+        };
         app.handle_key(press(KeyCode::Tab));
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.prompt, "stats");
