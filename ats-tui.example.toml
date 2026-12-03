@@ -1,3 +1,12 @@
 # Copy to ats-tui.toml (git-ignored) and edit; unknown keys are ignored.
 [test_section]
 value = "example"
+
+# Each group's sizes must sum to 100; a pair group needs direction, a flat list may omit it.
+[layout]
+direction = "horizontal"
+panes = [
+  { name = "prompt", size = 30 },
+  { name = "response", size = 50 },
+  { name = "sessions", size = 20 },
+]
