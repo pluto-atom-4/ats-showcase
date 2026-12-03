@@ -1,4 +1,5 @@
 mod app;
+mod config;
 mod mcp_client;
 mod suggest;
 mod ui;
