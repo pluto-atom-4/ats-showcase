@@ -5,6 +5,17 @@ use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
+const HELP_TEXT: &str = "Commands:\n\
+stats\n\
+query <keyword> [min_score]\n\
+Keys:\n\
+Enter submit (prompt focused)\n\
+Tab accept suggestion (list open)\n\
+Alt+1/2/3 focus prompt/response/sessions\n\
+Alt+h this help\n\
+Alt+q quit\n\
+Ctrl+C quit\n\
+Help window: Esc close, Up/Down/PageUp/PageDown scroll";
 const WAITING_HINT: &str = "[waiting...]";
 const FLOATING_PAGE: i16 = 10;
 
@@ -138,6 +149,7 @@ impl App {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Char('q') if alt => self.should_quit = true,
+            KeyCode::Char('h') if alt => self.open_floating("Help", HELP_TEXT),
             KeyCode::Char(c) if alt && c.is_ascii_digit() => {
                 if let Some(index) = focus_for_digit(c, PANES) {
                     self.focus = Focus(index);
@@ -179,7 +191,6 @@ impl App {
     }
 
     // Keeps the pane focused before the first open, so a re-open cannot overwrite it.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open_floating(&mut self, title: &str, text: &str) {
         let focus = self
             .floating
@@ -851,5 +862,41 @@ mod tests {
         assert_eq!(scroll_of(&app), 1);
         app.handle_key(press(KeyCode::PageUp));
         assert_eq!(scroll_of(&app), 0);
+    }
+
+    #[test]
+    fn alt_h_opens_floating_window_with_help_text() {
+        let mut app = App::default();
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert_eq!(window.title, "Help");
+        let text = window.lines.join("\n");
+        assert!(text.contains("Alt+h"));
+        assert!(text.contains("Alt+q"));
+    }
+
+    #[test]
+    fn alt_h_is_ignored_while_floating_window_already_open() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        app.handle_key(alt('h'));
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(alt('h'));
+        let (window, focus) = app.floating.as_ref().expect("help still open");
+        assert_eq!(window.title, "Help");
+        assert_eq!(window.scroll, 2);
+        assert_eq!(*focus, Focus(1));
+        assert_eq!(app.focus, Focus(1));
+    }
+
+    #[test]
+    fn esc_closes_help_window_and_restores_prior_focus() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        app.handle_key(alt('h'));
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.floating.is_none());
+        assert_eq!(app.focus, Focus(1));
     }
 }
