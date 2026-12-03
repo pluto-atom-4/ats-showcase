@@ -17,10 +17,46 @@ use ratatui::DefaultTerminal;
 use serde_json::json;
 use tokio::process::Command as ProcessCommand;
 use tokio::runtime::Runtime;
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::task::JoinSet;
 
 const DEFAULT_MCP_CMD: &str = "uv run python -m src.mcp_server";
 // Poll instead of blocking read so the loop sees the quit flag from a signal.
 const TICK: Duration = Duration::from_millis(100);
+
+type CallOutcome = Result<String, String>;
+
+/// In-flight call tasks and the channel that carries their outcomes back to the loop.
+struct Calls {
+    tasks: JoinSet<()>,
+    tx: UnboundedSender<CallOutcome>,
+    rx: UnboundedReceiver<CallOutcome>,
+}
+
+impl Calls {
+    fn new() -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        Self {
+            tasks: JoinSet::new(),
+            tx,
+            rx,
+        }
+    }
+
+    /// Applies finished calls without blocking; a task that died without sending is an error.
+    fn drain(&mut self, app: &mut App) {
+        while let Ok(outcome) = self.rx.try_recv() {
+            app.finish_call(outcome);
+        }
+        while let Some(joined) = self.tasks.try_join_next() {
+            if let Err(e) = joined {
+                if app.busy {
+                    app.finish_call(Err(format!("call task failed: {e}")));
+                }
+            }
+        }
+    }
+}
 
 /// The MCP server imports `src.*` relative to the repo root, so the child must run there.
 fn repo_root() -> PathBuf {
@@ -46,16 +82,26 @@ fn main() -> io::Result<()> {
     let quit = Arc::new(AtomicBool::new(false));
     spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
     let mut app = App::default();
-    let client = start_server(&runtime, &mut app);
+    let client = start_server(&runtime, &mut app).map(Arc::new);
+    let mut calls = Calls::new();
 
     let mut terminal = ratatui::init();
     // Catching the unwind lets the MCP child get an explicit shutdown before the runtime drops.
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-        run(&mut terminal, &runtime, client.as_ref(), &mut app, &quit)
+        run(
+            &mut terminal,
+            &runtime,
+            &mut calls,
+            client.as_ref(),
+            &mut app,
+            &quit,
+        )
     }));
+    // Tasks hold Arc clones, so they must finish before the client can be unwrapped.
+    runtime.block_on(calls.tasks.shutdown());
     ratatui::restore();
 
-    if let Some(client) = client {
+    if let Some(client) = client.and_then(Arc::into_inner) {
         if let Err(e) = runtime.block_on(client.shutdown()) {
             eprintln!("warning: MCP server shutdown: {e}");
         }
@@ -118,17 +164,19 @@ fn start_server(runtime: &Runtime, app: &mut App) -> Option<McpClient> {
 fn run(
     terminal: &mut DefaultTerminal,
     runtime: &Runtime,
-    client: Option<&McpClient>,
+    calls: &mut Calls,
+    client: Option<&Arc<McpClient>>,
     app: &mut App,
     quit: &AtomicBool,
 ) -> io::Result<()> {
     while !app.should_quit && !quit.load(Ordering::SeqCst) {
+        calls.drain(app);
         terminal.draw(|frame| ui::draw(frame, app))?;
         if event::poll(TICK)? {
             if let Event::Key(key) = event::read()? {
                 app.handle_key(key);
                 if let Some(command) = app.take_pending() {
-                    dispatch(runtime, client, app, command);
+                    dispatch(calls, runtime, client, app, command);
                 }
             }
         }
@@ -136,7 +184,13 @@ fn run(
     Ok(())
 }
 
-fn dispatch(runtime: &Runtime, client: Option<&McpClient>, app: &mut App, command: Command) {
+fn dispatch(
+    calls: &mut Calls,
+    runtime: &Runtime,
+    client: Option<&Arc<McpClient>>,
+    app: &mut App,
+    command: Command,
+) {
     let (tool, args) = match command {
         Command::Usage => return,
         Command::Stats => ("get_stats", json!({})),
@@ -146,14 +200,21 @@ fn dispatch(runtime: &Runtime, client: Option<&McpClient>, app: &mut App, comman
         ),
     };
     let Some(client) = client else {
-        app.response
-            .push("error: MCP server not running".to_owned());
+        app.finish_call(Err("MCP server not running".to_owned()));
         return;
     };
-    match runtime.block_on(client.call_tool(tool, args)) {
-        Ok(text) => app.response.extend(text.lines().map(str::to_owned)),
-        Err(e) => app.response.push(format!("error: {e}")),
-    }
+    let client = Arc::clone(client);
+    let tx = calls.tx.clone();
+    calls.tasks.spawn_on(
+        async move {
+            let outcome = client
+                .call_tool(tool, args)
+                .await
+                .map_err(|e| e.to_string());
+            let _ = tx.send(outcome);
+        },
+        runtime.handle(),
+    );
 }
 
 #[cfg(test)]

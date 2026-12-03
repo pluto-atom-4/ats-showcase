@@ -1,6 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
+const WAITING_HINT: &str = "[waiting...]";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -60,6 +61,7 @@ pub struct App {
     pub sessions: Vec<String>,
     pub should_quit: bool,
     pub pending: Option<Command>,
+    pub busy: bool,
 }
 
 impl App {
@@ -76,7 +78,7 @@ impl App {
             KeyCode::Tab => self.focus = self.focus.next(),
             // Prompt focus owns `q` so it can be typed into the prompt.
             KeyCode::Char('q') if self.focus != Focus::Prompt => self.should_quit = true,
-            KeyCode::Enter if self.focus == Focus::Prompt => self.submit(),
+            KeyCode::Enter if self.focus == Focus::Prompt && !self.busy => self.submit(),
             KeyCode::Char(c) if self.focus == Focus::Prompt && !ctrl => self.prompt.push(c),
             KeyCode::Backspace if self.focus == Focus::Prompt => {
                 self.prompt.pop();
@@ -90,12 +92,31 @@ impl App {
         self.pending.take()
     }
 
+    /// Applies a finished call: replaces the waiting marker with its text or error.
+    pub fn finish_call(&mut self, outcome: Result<String, String>) {
+        let waiting = self
+            .response
+            .last()
+            .is_some_and(|line| line == WAITING_HINT);
+        if self.busy && waiting {
+            self.response.pop();
+        }
+        self.busy = false;
+        match outcome {
+            Ok(text) => self.response.extend(text.lines().map(str::to_owned)),
+            Err(e) => self.response.push(format!("error: {e}")),
+        }
+    }
+
     fn submit(&mut self) {
         let line = std::mem::take(&mut self.prompt);
         self.response.push(format!("> {line}"));
         let command = parse_command(&line);
         if command == Command::Usage {
             self.response.push(USAGE_HINT.to_owned());
+        } else {
+            self.response.push(WAITING_HINT.to_owned());
+            self.busy = true;
         }
         self.pending = Some(command);
     }
@@ -239,9 +260,62 @@ mod tests {
         type_line(&mut app, "stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.prompt, "");
-        assert_eq!(app.response, vec!["> stats".to_owned()]);
+        assert_eq!(
+            app.response,
+            vec!["> stats".to_owned(), WAITING_HINT.to_owned()]
+        );
         assert_eq!(app.take_pending(), Some(Command::Stats));
         assert_eq!(app.take_pending(), None);
+    }
+
+    #[test]
+    fn enter_while_busy_does_not_queue_second_command() {
+        let mut app = App::default();
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.take_pending(), Some(Command::Stats));
+
+        type_line(&mut app, "query python");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.take_pending(), None);
+        assert_eq!(app.prompt, "query python");
+        assert_eq!(
+            app.response,
+            vec!["> stats".to_owned(), WAITING_HINT.to_owned()]
+        );
+    }
+
+    #[test]
+    fn finish_call_replaces_marker_appends_lines_and_clears_busy() {
+        let mut app = App::default();
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        app.finish_call(Ok("jobs: 3\navg: 80".to_owned()));
+        assert!(!app.busy);
+        assert_eq!(
+            app.response,
+            vec![
+                "> stats".to_owned(),
+                "jobs: 3".to_owned(),
+                "avg: 80".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn finish_call_error_replaces_marker_and_accepts_next_enter() {
+        let mut app = App::default();
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        app.finish_call(Err("boom".to_owned()));
+        assert_eq!(
+            app.response,
+            vec!["> stats".to_owned(), "error: boom".to_owned()]
+        );
+
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.take_pending(), Some(Command::Stats));
     }
 
     #[test]
