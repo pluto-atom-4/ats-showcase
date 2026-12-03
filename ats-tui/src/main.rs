@@ -4,7 +4,11 @@ mod ui;
 
 use std::env;
 use std::io;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use app::{App, Command};
 use crossterm::event::{self, Event};
@@ -15,6 +19,8 @@ use tokio::process::Command as ProcessCommand;
 use tokio::runtime::Runtime;
 
 const DEFAULT_MCP_CMD: &str = "uv run python -m src.mcp_server";
+// Poll instead of blocking read so the loop sees the quit flag from a signal.
+const TICK: Duration = Duration::from_millis(100);
 
 /// The MCP server imports `src.*` relative to the repo root, so the child must run there.
 fn repo_root() -> PathBuf {
@@ -33,14 +39,20 @@ fn build_command(spec: &str) -> Option<ProcessCommand> {
 }
 
 fn main() -> io::Result<()> {
+    install_panic_hook();
     let runtime = Runtime::new()?;
-    // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task on panic.
+    // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task.
     let _guard = runtime.enter();
+    let quit = Arc::new(AtomicBool::new(false));
+    spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
     let mut app = App::default();
     let client = start_server(&runtime, &mut app);
 
     let mut terminal = ratatui::init();
-    let result = run(&mut terminal, &runtime, client.as_ref(), &mut app);
+    // Catching the unwind lets the MCP child get an explicit shutdown before the runtime drops.
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+        run(&mut terminal, &runtime, client.as_ref(), &mut app, &quit)
+    }));
     ratatui::restore();
 
     if let Some(client) = client {
@@ -48,7 +60,44 @@ fn main() -> io::Result<()> {
             eprintln!("warning: MCP server shutdown: {e}");
         }
     }
-    result
+    match outcome {
+        Ok(result) => result,
+        Err(payload) => panic::resume_unwind(payload),
+    }
+}
+
+/// Restores the terminal before the default hook prints, since the hook runs before unwinding.
+fn install_panic_hook() {
+    let default_hook = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        ratatui::restore();
+        default_hook(info);
+    }));
+}
+
+#[cfg(unix)]
+fn spawn_signal_watcher(runtime: &Runtime, quit: Arc<AtomicBool>) -> io::Result<()> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    runtime.spawn(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+        quit.store(true, Ordering::SeqCst);
+    });
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn spawn_signal_watcher(runtime: &Runtime, quit: Arc<AtomicBool>) -> io::Result<()> {
+    runtime.spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            quit.store(true, Ordering::SeqCst);
+        }
+    });
+    Ok(())
 }
 
 fn start_server(runtime: &Runtime, app: &mut App) -> Option<McpClient> {
@@ -71,13 +120,16 @@ fn run(
     runtime: &Runtime,
     client: Option<&McpClient>,
     app: &mut App,
+    quit: &AtomicBool,
 ) -> io::Result<()> {
-    while !app.should_quit {
+    while !app.should_quit && !quit.load(Ordering::SeqCst) {
         terminal.draw(|frame| ui::draw(frame, app))?;
-        if let Event::Key(key) = event::read()? {
-            app.handle_key(key);
-            if let Some(command) = app.take_pending() {
-                dispatch(runtime, client, app, command);
+        if event::poll(TICK)? {
+            if let Event::Key(key) = event::read()? {
+                app.handle_key(key);
+                if let Some(command) = app.take_pending() {
+                    dispatch(runtime, client, app, command);
+                }
             }
         }
     }
@@ -133,5 +185,27 @@ mod tests {
     #[test]
     fn blank_spec_yields_no_command() {
         assert!(build_command("   ").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sigterm_sets_quit_flag() {
+        let runtime = Runtime::new().expect("runtime");
+        let _guard = runtime.enter();
+        let quit = Arc::new(AtomicBool::new(false));
+        spawn_signal_watcher(&runtime, Arc::clone(&quit)).expect("register handlers");
+
+        // Handlers are registered, so this SIGTERM is caught instead of killing the test binary.
+        let status = std::process::Command::new("kill")
+            .args(["-TERM", &std::process::id().to_string()])
+            .status()
+            .expect("run kill");
+        assert!(status.success());
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !quit.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(quit.load(Ordering::SeqCst), "SIGTERM did not set quit flag");
     }
 }
