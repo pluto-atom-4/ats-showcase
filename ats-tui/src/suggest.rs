@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
 pub struct RankedMatch {
