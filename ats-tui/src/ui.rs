@@ -3,10 +3,10 @@ use std::collections::HashMap;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use ratatui::Frame;
 
-use crate::app::{App, Focus, PaneDef, PANES};
+use crate::app::{App, FloatingWindow, Focus, PaneDef, PANES};
 
 const NARROW_WIDTH: u16 = 80;
 
@@ -19,6 +19,33 @@ pub fn draw(frame: &mut Frame, app: &App) {
             areas[pane.id],
         );
     }
+    if let Some((window, _)) = &app.floating {
+        draw_floating(frame, window, floating_area(frame.area()));
+    }
+}
+
+pub fn floating_area(area: Rect) -> Rect {
+    let width = area.width.saturating_mul(70) / 100;
+    let height = area.height.saturating_mul(70) / 100;
+    let x = area.x.saturating_add(area.width.saturating_sub(width) / 2);
+    let y = area
+        .y
+        .saturating_add(area.height.saturating_sub(height) / 2);
+    Rect::new(x, y, width, height)
+}
+
+fn draw_floating(frame: &mut Frame, window: &FloatingWindow, area: Rect) {
+    let block = Block::bordered().title(window.title.as_str());
+    let visible = block.inner(area).height;
+    let content = u16::try_from(window.lines.len()).unwrap_or(u16::MAX);
+    let scroll = window.scroll.min(content.saturating_sub(visible));
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        Paragraph::new(window.lines.join("\n"))
+            .scroll((scroll, 0))
+            .block(block),
+        area,
+    );
 }
 
 pub fn pane_areas(area: Rect, panes: &[PaneDef]) -> HashMap<&'static str, Rect> {
@@ -295,5 +322,75 @@ mod tests {
         assert!(row_text(&buffer, 1).starts_with("│qu"));
         assert!(!row_text(&buffer, 1).contains("query"));
         assert!(!row_text(&buffer, 2).contains("query"));
+    }
+
+    #[test]
+    fn floating_area_is_centered_seventy_percent() {
+        assert_eq!(
+            floating_area(Rect::new(0, 0, 100, 50)),
+            Rect::new(15, 7, 70, 35)
+        );
+    }
+
+    #[test]
+    fn floating_area_narrow_and_tiny_rects_do_not_panic() {
+        assert_eq!(
+            floating_area(Rect::new(0, 0, 10, 10)),
+            Rect::new(1, 1, 7, 7)
+        );
+        assert_eq!(floating_area(Rect::new(0, 0, 3, 40)).width, 2);
+        assert_eq!(floating_area(Rect::new(0, 0, 0, 0)), Rect::new(0, 0, 0, 0));
+        assert_eq!(floating_area(Rect::new(0, 0, 1, 1)), Rect::new(0, 0, 0, 0));
+        let huge = floating_area(Rect::new(u16::MAX, u16::MAX, u16::MAX, u16::MAX));
+        assert!(huge.width <= u16::MAX && huge.height <= u16::MAX);
+    }
+
+    fn area_row(buffer: &Buffer, area: Rect, y: u16) -> String {
+        (area.x..area.right())
+            .map(|x| buffer[(x, y)].symbol())
+            .collect()
+    }
+
+    fn floating_app(lines: &[String]) -> App {
+        let mut app = App {
+            response: (0..20).map(|i| format!("resp {i:02}")).collect(),
+            ..App::default()
+        };
+        app.open_floating("Demo", &lines.join("\n"));
+        app
+    }
+
+    #[test]
+    fn floating_draw_shows_title_and_first_line_and_clears_panes() {
+        let app = floating_app(&["first line".to_string()]);
+        let area = floating_area(Rect::new(0, 0, 120, 30));
+        let buffer = render(&app, 120, 30);
+        assert!(area_row(&buffer, area, area.y).contains("Demo"));
+        assert!(area_row(&buffer, area, area.y + 1).contains("first line"));
+        for y in (area.y + 2)..(area.bottom() - 1) {
+            let interior: String = (area.x + 1..area.right() - 1)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect();
+            assert!(interior.trim().is_empty(), "row {y}: {interior:?}");
+        }
+    }
+
+    #[test]
+    fn floating_scroll_is_clamped_at_render_time() {
+        let lines: Vec<String> = (0..30).map(|i| format!("line {i:02}")).collect();
+        let mut app = floating_app(&lines);
+        app.floating.as_mut().unwrap().0.scroll = 100;
+        let area = floating_area(Rect::new(0, 0, 120, 30));
+        let buffer = render(&app, 120, 30);
+        let first = area_row(&buffer, area, area.y + 1);
+        assert!(first.contains("line 11"), "{first}");
+        let last = area_row(&buffer, area, area.bottom() - 2);
+        assert!(last.contains("line 29"), "{last}");
+    }
+
+    #[test]
+    fn floating_draw_on_tiny_terminal_does_not_panic() {
+        let app = floating_app(&["x".to_string()]);
+        let _ = render(&app, 3, 3);
     }
 }
