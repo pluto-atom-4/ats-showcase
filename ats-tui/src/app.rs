@@ -101,8 +101,8 @@ impl App {
                 }
             }
             KeyCode::Enter if self.focus == PROMPT_FOCUS && !self.busy => self.submit(),
-            KeyCode::Char(c) if self.focus == PROMPT_FOCUS && !ctrl => self.prompt.push(c),
-            KeyCode::Backspace if self.focus == PROMPT_FOCUS => {
+            KeyCode::Char(c) if !ctrl && !alt => self.prompt.push(c),
+            KeyCode::Backspace if !alt => {
                 self.prompt.pop();
             }
             _ => {}
@@ -238,13 +238,14 @@ mod tests {
     }
 
     #[test]
-    fn chars_and_backspace_ignored_when_prompt_unfocused() {
+    fn chars_and_backspace_edit_prompt_even_when_unfocused() {
         let mut app = App {
             prompt: "abc".to_string(),
             ..App::default()
         };
         app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Char('x')));
+        assert_eq!(app.prompt, "abcx");
         app.handle_key(press(KeyCode::Backspace));
         assert_eq!(app.prompt, "abc");
         assert!(!app.should_quit);
@@ -255,6 +256,31 @@ mod tests {
         let mut app = App::default();
         app.handle_key(press(KeyCode::Char('q')));
         assert_eq!(app.prompt, "q");
+        assert!(!app.should_quit);
+    }
+
+    #[test]
+    fn plain_q_types_into_prompt_with_response_focus() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        app.handle_key(press(KeyCode::Char('q')));
+        assert_eq!(app.prompt, "q");
+        assert_eq!(app.focus, Focus(1));
+        assert!(!app.should_quit);
+    }
+
+    #[test]
+    fn alt_other_letter_changes_nothing() {
+        let mut app = App::default();
+        app.handle_key(alt('a'));
+        assert_eq!(app.prompt, "");
+        assert_eq!(app.focus, Focus(0));
+        assert!(!app.should_quit);
+
+        app.handle_key(alt('3'));
+        app.handle_key(alt('a'));
+        assert_eq!(app.prompt, "");
+        assert_eq!(app.focus, Focus(2));
         assert!(!app.should_quit);
     }
 

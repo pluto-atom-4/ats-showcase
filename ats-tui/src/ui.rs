@@ -57,6 +57,7 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
         "response" => Paragraph::new(app.response.join("\n")).wrap(Wrap { trim: false }),
         "sessions" if app.sessions.is_empty() => Paragraph::new("(no sessions)"),
         "sessions" => Paragraph::new(app.sessions.join("\n")),
+        // ids must match PANES entries; an unknown id renders blank
         _ => Paragraph::new(""),
     }
 }
