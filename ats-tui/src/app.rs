@@ -35,21 +35,39 @@ fn parse_query(args: &[&str]) -> Command {
     }
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum Focus {
-    #[default]
-    Prompt,
-    Response,
-    Sessions,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneDef {
+    pub id: &'static str,
+    pub title: &'static str,
 }
 
-impl Focus {
-    fn next(self) -> Self {
-        match self {
-            Focus::Prompt => Focus::Response,
-            Focus::Response => Focus::Sessions,
-            Focus::Sessions => Focus::Prompt,
-        }
+pub const PANES: &[PaneDef] = &[
+    PaneDef {
+        id: "prompt",
+        title: "Prompt",
+    },
+    PaneDef {
+        id: "response",
+        title: "Response",
+    },
+    PaneDef {
+        id: "sessions",
+        title: "Sessions",
+    },
+];
+
+/// Index into `PANES`; Prompt is `Focus(0)`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Focus(pub usize);
+
+const PROMPT_FOCUS: Focus = Focus(0);
+
+// Digits map by `PANES` list order; layouts never reorder `PANES`, so keys stay tied to pane name.
+pub fn focus_for_digit(c: char, panes: &[PaneDef]) -> Option<usize> {
+    match c.to_digit(10)? as usize {
+        0 => None,
+        n if n > panes.len() => None,
+        n => Some(n - 1),
     }
 }
 
@@ -74,13 +92,17 @@ impl App {
             self.should_quit = true;
             return;
         }
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
-            KeyCode::Tab => self.focus = self.focus.next(),
-            // Prompt focus owns `q` so it can be typed into the prompt.
-            KeyCode::Char('q') if self.focus != Focus::Prompt => self.should_quit = true,
-            KeyCode::Enter if self.focus == Focus::Prompt && !self.busy => self.submit(),
-            KeyCode::Char(c) if self.focus == Focus::Prompt && !ctrl => self.prompt.push(c),
-            KeyCode::Backspace if self.focus == Focus::Prompt => {
+            KeyCode::Char('q') if alt => self.should_quit = true,
+            KeyCode::Char(c) if alt && c.is_ascii_digit() => {
+                if let Some(index) = focus_for_digit(c, PANES) {
+                    self.focus = Focus(index);
+                }
+            }
+            KeyCode::Enter if self.focus == PROMPT_FOCUS && !self.busy => self.submit(),
+            KeyCode::Char(c) if self.focus == PROMPT_FOCUS && !ctrl => self.prompt.push(c),
+            KeyCode::Backspace if self.focus == PROMPT_FOCUS => {
                 self.prompt.pop();
             }
             _ => {}
@@ -134,16 +156,71 @@ mod tests {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
 
+    fn alt(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT)
+    }
+
     #[test]
-    fn tab_cycles_focus_prompt_response_sessions() {
+    fn alt_1_2_3_switch_focus_to_prompt_response_sessions() {
         let mut app = App::default();
-        assert_eq!(app.focus, Focus::Prompt);
+        assert_eq!(app.focus, Focus(0));
+        app.handle_key(alt('2'));
+        assert_eq!(app.focus, Focus(1));
+        app.handle_key(alt('3'));
+        assert_eq!(app.focus, Focus(2));
+        app.handle_key(alt('1'));
+        assert_eq!(app.focus, Focus(0));
+    }
+
+    #[test]
+    fn out_of_range_digit_is_ignored() {
+        let mut app = App {
+            focus: Focus(1),
+            ..App::default()
+        };
+        app.handle_key(alt('0'));
+        app.handle_key(alt('4'));
+        app.handle_key(alt('9'));
+        assert_eq!(app.focus, Focus(1));
+        assert_eq!(app.prompt, "");
+        assert!(!app.should_quit);
+    }
+
+    #[test]
+    fn tab_no_longer_changes_focus() {
+        let mut app = App::default();
         app.handle_key(press(KeyCode::Tab));
-        assert_eq!(app.focus, Focus::Response);
+        assert_eq!(app.focus, Focus(0));
+        app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Tab));
-        assert_eq!(app.focus, Focus::Sessions);
-        app.handle_key(press(KeyCode::Tab));
-        assert_eq!(app.focus, Focus::Prompt);
+        assert_eq!(app.focus, Focus(1));
+    }
+
+    #[test]
+    fn focus_for_digit_maps_list_index_for_four_panes() {
+        const FOUR: &[PaneDef] = &[
+            PaneDef {
+                id: "prompt",
+                title: "Prompt",
+            },
+            PaneDef {
+                id: "response",
+                title: "Response",
+            },
+            PaneDef {
+                id: "sessions",
+                title: "Sessions",
+            },
+            PaneDef {
+                id: "notes",
+                title: "Notes",
+            },
+        ];
+        assert_eq!(focus_for_digit('1', FOUR), Some(0));
+        assert_eq!(focus_for_digit('4', FOUR), Some(3));
+        assert_eq!(focus_for_digit('5', FOUR), None);
+        assert_eq!(focus_for_digit('0', FOUR), None);
+        assert_eq!(focus_for_digit('x', FOUR), None);
     }
 
     #[test]
@@ -166,7 +243,7 @@ mod tests {
             prompt: "abc".to_string(),
             ..App::default()
         };
-        app.handle_key(press(KeyCode::Tab));
+        app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Char('x')));
         app.handle_key(press(KeyCode::Backspace));
         assert_eq!(app.prompt, "abc");
@@ -182,12 +259,16 @@ mod tests {
     }
 
     #[test]
-    fn q_quits_when_prompt_unfocused() {
+    fn alt_q_quits() {
         let mut app = App::default();
-        app.handle_key(press(KeyCode::Tab));
-        app.handle_key(press(KeyCode::Char('q')));
+        app.handle_key(alt('q'));
         assert!(app.should_quit);
         assert_eq!(app.prompt, "");
+
+        let mut unfocused = App::default();
+        unfocused.handle_key(alt('2'));
+        unfocused.handle_key(alt('q'));
+        assert!(unfocused.should_quit);
     }
 
     #[test]
@@ -341,7 +422,7 @@ mod tests {
             prompt: "stats".to_owned(),
             ..App::default()
         };
-        app.handle_key(press(KeyCode::Tab));
+        app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.prompt, "stats");
         assert!(app.response.is_empty());
