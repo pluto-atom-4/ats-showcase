@@ -146,14 +146,14 @@ fn dispatch(runtime: &Runtime, client: Option<&McpClient>, app: &mut App, comman
         ),
     };
     let Some(client) = client else {
-        app.response
-            .push("error: MCP server not running".to_owned());
+        app.finish_call(Err("MCP server not running".to_owned()));
         return;
     };
-    match runtime.block_on(client.call_tool(tool, args)) {
-        Ok(text) => app.response.extend(text.lines().map(str::to_owned)),
-        Err(e) => app.response.push(format!("error: {e}")),
-    }
+    app.finish_call(
+        runtime
+            .block_on(client.call_tool(tool, args))
+            .map_err(|e| e.to_string()),
+    );
 }
 
 #[cfg(test)]
