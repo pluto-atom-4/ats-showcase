@@ -1,6 +1,4 @@
 mod app;
-// list_tools has no non-test caller yet; mcp_client.rs is frozen for #1130.
-#[allow(dead_code)]
 mod mcp_client;
 mod ui;
 
