@@ -1,4 +1,3 @@
-#![allow(dead_code)] // Removed when app.rs wires the matcher (#1162 run 3).
 use crate::suggest::{self, RankedMatch};
 
 pub trait Matcher {
