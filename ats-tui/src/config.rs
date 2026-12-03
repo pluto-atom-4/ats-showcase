@@ -11,6 +11,7 @@ use toml::{Table, Value};
 pub struct Config {
     pub test_section: TestSection,
     pub layout: Option<LayoutSection>,
+    pub suggest: SuggestConfig,
 }
 
 impl Default for Config {
@@ -18,6 +19,22 @@ impl Default for Config {
         Self {
             test_section: TestSection::default(),
             layout: Some(LayoutSection::builtin()),
+            suggest: SuggestConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SuggestConfig {
+    /// Unknown names fall back to nucleo in `matcher::build_matcher`, not here.
+    pub matcher: String,
+}
+
+impl Default for SuggestConfig {
+    fn default() -> Self {
+        Self {
+            matcher: "nucleo".to_string(),
         }
     }
 }
@@ -396,8 +413,45 @@ mod tests {
             Config {
                 test_section: TestSection { value: None },
                 layout: Some(LayoutSection::builtin()),
+                suggest: SuggestConfig {
+                    matcher: "nucleo".to_string(),
+                },
             }
         );
+    }
+
+    #[test]
+    fn suggest_matcher_defaults_to_nucleo() {
+        assert_eq!(Config::default().suggest.matcher, "nucleo");
+    }
+
+    #[test]
+    fn suggest_section_parses_matcher() {
+        let config: Config = toml::from_str("[suggest]\nmatcher = \"substring\"\n").unwrap();
+        assert_eq!(config.suggest.matcher, "substring");
+    }
+
+    #[test]
+    fn absent_suggest_section_equals_default() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.suggest, SuggestConfig::default());
+    }
+
+    #[test]
+    fn suggest_section_without_matcher_key_is_nucleo() {
+        let config: Config = toml::from_str("[suggest]\n").unwrap();
+        assert_eq!(config.suggest.matcher, "nucleo");
+    }
+
+    #[test]
+    fn suggest_matcher_wrong_type_names_path() {
+        let dir = TempDir::new("suggesttype");
+        let path = dir.write("suggest.toml", "[suggest]\nmatcher = 5\n");
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config, Config::default());
+        let message = message.expect("message for wrong suggest type");
+        assert!(message.contains("suggest.toml"), "{message}");
+        assert!(message.contains("suggest.matcher"), "{message}");
     }
 
     fn section(direction: Option<&str>, panes: &str) -> String {
