@@ -852,4 +852,40 @@ mod tests {
         app.handle_key(press(KeyCode::PageUp));
         assert_eq!(scroll_of(&app), 0);
     }
+
+    #[test]
+    fn alt_h_opens_floating_window_with_help_text() {
+        let mut app = App::default();
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert_eq!(window.title, "Help");
+        let text = window.lines.join("\n");
+        assert!(text.contains("Alt+h"));
+        assert!(text.contains("Alt+q"));
+    }
+
+    #[test]
+    fn alt_h_is_ignored_while_floating_window_already_open() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        app.handle_key(alt('h'));
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(alt('h'));
+        let (window, focus) = app.floating.as_ref().expect("help still open");
+        assert_eq!(window.title, "Help");
+        assert_eq!(window.scroll, 2);
+        assert_eq!(*focus, Focus(1));
+        assert_eq!(app.focus, Focus(1));
+    }
+
+    #[test]
+    fn esc_closes_help_window_and_restores_prior_focus() {
+        let mut app = App::default();
+        app.handle_key(alt('2'));
+        app.handle_key(alt('h'));
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.floating.is_none());
+        assert_eq!(app.focus, Focus(1));
+    }
 }
