@@ -23,6 +23,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinSet;
 
 const DEFAULT_MCP_CMD: &str = "uv run python -m src.mcp_server";
+const DEFAULT_CONFIG_FILE: &str = "ats-tui.toml";
 // Poll instead of blocking read so the loop sees the quit flag from a signal.
 const TICK: Duration = Duration::from_millis(100);
 
@@ -68,6 +69,34 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
+/// Returns the path after the first `--config`; a flag with no value is an error.
+fn config_arg(args: &[String]) -> Result<Option<PathBuf>, String> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--config" {
+            let value = iter
+                .next()
+                .ok_or_else(|| "--config requires a path".to_owned())?;
+            return Ok(Some(PathBuf::from(value)));
+        }
+    }
+    Ok(None)
+}
+
+/// `join` keeps an absolute path as-is, so only relative paths land under the repo root.
+fn resolve_config_path(path: &Path, root: &Path) -> PathBuf {
+    root.join(path)
+}
+
+/// Loads config for startup; `Err` is a fatal message for a bad arg or a missing explicit file.
+fn load_startup_config(args: &[String]) -> Result<Vec<String>, String> {
+    let explicit = config_arg(args)?.map(|path| resolve_config_path(&path, &repo_root()));
+    let default = repo_root().join(DEFAULT_CONFIG_FILE);
+    let (_config, message) =
+        config::load_or_default(explicit.as_deref(), &default).map_err(|e| e.to_string())?;
+    Ok(message.into_iter().collect())
+}
+
 fn build_command(spec: &str) -> Option<ProcessCommand> {
     let mut parts = spec.split_whitespace();
     let program = parts.next()?;
@@ -77,6 +106,12 @@ fn build_command(spec: &str) -> Option<ProcessCommand> {
 }
 
 fn main() -> io::Result<()> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    // Exits before ratatui::init so the error prints to a normal terminal, not raw mode.
+    let startup = load_startup_config(&args).unwrap_or_else(|message| {
+        eprintln!("error: {message}");
+        std::process::exit(2);
+    });
     install_panic_hook();
     let runtime = Runtime::new()?;
     // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task.
@@ -84,6 +119,7 @@ fn main() -> io::Result<()> {
     let quit = Arc::new(AtomicBool::new(false));
     spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
     let mut app = App::default();
+    app.push_startup(&startup);
     let client = start_server(&runtime, &mut app).map(Arc::new);
     let mut calls = Calls::new();
 
@@ -248,6 +284,70 @@ mod tests {
     #[test]
     fn blank_spec_yields_no_command() {
         assert!(build_command("   ").is_none());
+    }
+
+    fn argv(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn config_arg_absent_is_none() {
+        assert_eq!(config_arg(&argv(&["--other", "x"])), Ok(None));
+    }
+
+    #[test]
+    fn config_arg_reads_value_after_flag() {
+        assert_eq!(
+            config_arg(&argv(&["--other", "--config", "a.toml"])),
+            Ok(Some(PathBuf::from("a.toml")))
+        );
+    }
+
+    #[test]
+    fn config_arg_flag_without_value_is_error_not_panic() {
+        assert!(config_arg(&argv(&["--config"])).is_err());
+    }
+
+    #[test]
+    fn relative_config_path_resolves_against_root() {
+        let root = repo_root();
+        assert_eq!(
+            resolve_config_path(Path::new("cfg/a.toml"), &root),
+            root.join("cfg/a.toml")
+        );
+    }
+
+    #[test]
+    fn absolute_config_path_is_kept() {
+        let abs = env::temp_dir().join("a.toml");
+        assert_eq!(resolve_config_path(&abs, &repo_root()), abs);
+    }
+
+    fn temp_config(tag: &str, body: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!("ats-tui-main-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let path = dir.join("cfg.toml");
+        std::fs::write(&path, body).expect("write config");
+        path
+    }
+
+    #[test]
+    fn startup_missing_explicit_file_is_error() {
+        let path = env::temp_dir().join("ats-tui-main-no-such-file.toml");
+        let err = load_startup_config(&argv(&["--config", path.to_str().unwrap()])).unwrap_err();
+        assert!(err.contains("not found"), "{err}");
+    }
+
+    #[test]
+    fn startup_invalid_config_message_lands_in_response_pane() {
+        let path = temp_config("invalid", "[test_section\n");
+        let messages = load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
+            .expect("invalid file is not fatal");
+        assert_eq!(messages.len(), 1);
+        let mut app = App::default();
+        app.push_startup(&messages);
+        assert!(app.response[0].contains("cfg.toml"), "{:?}", app.response);
+        std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
     }
 
     #[cfg(unix)]

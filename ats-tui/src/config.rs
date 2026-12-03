@@ -1,5 +1,3 @@
-#![allow(dead_code)] // Run 2 of #1161 removes this; nothing calls config yet.
-
 use std::io;
 use std::path::{Path, PathBuf};
 
