@@ -65,7 +65,6 @@ impl Chord {
     }
 
     /// Exact modifier and key match against one key press.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn matches(&self, key: &KeyEvent) -> bool {
         key.code == self.code && key.modifiers == self.modifiers
     }
