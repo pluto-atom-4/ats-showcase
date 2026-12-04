@@ -80,6 +80,9 @@ fn narrow_stack(area: Rect, visible: &[&'static str]) -> HashMap<&'static str, R
         .filter(|(id, _)| visible.contains(id))
         .collect();
     let total: u16 = panes.iter().map(|(_, weight)| weight).sum();
+    if total == 0 {
+        return HashMap::new();
+    }
     let mut sizes: Vec<u16> = panes
         .iter()
         .map(|(_, weight)| weight * 100 / total)
@@ -556,6 +559,12 @@ panes = [
                 "{visible:?}"
             );
         }
+    }
+
+    #[test]
+    fn narrow_stack_with_no_visible_panes_is_empty() {
+        let areas = narrow_stack(Rect::new(0, 0, 60, 30), &[]);
+        assert!(areas.is_empty());
     }
 
     #[test]
