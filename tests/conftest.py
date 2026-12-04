@@ -27,6 +27,17 @@ def pytest_configure(config):
         sys.path.insert(0, str(src))
 
 
+@pytest.fixture(scope="session")
+def spacy_model():
+    """Session en_core_web_md pipeline; skips the requesting test when the model is missing."""
+    import spacy
+
+    try:
+        return spacy.load("en_core_web_md")
+    except OSError:
+        pytest.skip("spaCy model en_core_web_md not installed")
+
+
 @pytest.fixture
 def temp_db():
     """Fixture providing a temporary database path for tests."""

@@ -136,6 +136,7 @@ dependencies = [
     { name = "anthropic" },
     { name = "beautifulsoup4" },
     { name = "click" },
+    { name = "en-core-web-md" },
     { name = "lxml" },
     { name = "markitdown" },
     { name = "mcp" },
@@ -167,6 +168,7 @@ requires-dist = [
     { name = "anthropic", specifier = ">=0.25.0,<3.0" },
     { name = "beautifulsoup4", specifier = ">=4.12.0,<5.0" },
     { name = "click", specifier = ">=8.1.0,<9.0" },
+    { name = "en-core-web-md", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl" },
     { name = "lxml", specifier = ">=6.1.0,<7.0" },
     { name = "markitdown", specifier = ">=0.1.5,<1.0" },
     { name = "mcp", specifier = ">=2.3.0,<3.0" },
@@ -174,7 +176,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.5.0,<3.0" },
     { name = "python-dotenv", specifier = ">=1.0.0,<2.0" },
     { name = "rich", specifier = ">=13.0,<16.0" },
-    { name = "spacy", specifier = ">=3.8.0,<4.0" },
+    { name = "spacy", specifier = ">=3.8.0,<3.9.0" },
     { name = "textual", specifier = ">=0.42.0,<9.0" },
     { name = "tiktoken", specifier = ">=0.8.0,<1.0" },
     { name = "typer", specifier = ">=0.9.0,<1.0" },
@@ -737,6 +739,14 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e0/4d/f332313098c1de1b2d2ff91cf2674415cc7cddab2ca1b01ae29774bd5fdf/docstring_parser-0.18.0.tar.gz", hash = "sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015", size = 29341, upload-time = "2026-04-14T04:09:19.867Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/5f/ed01f9a3cdffbd5a008556fc7b2a08ddb1cc6ace7effa7340604b1d16699/docstring_parser-0.18.0-py3-none-any.whl", hash = "sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b", size = 22484, upload-time = "2026-04-14T04:09:18.638Z" },
+]
+
+[[package]]
+name = "en-core-web-md"
+version = "3.8.0"
+source = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl" }
+wheels = [
+    { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl", hash = "sha256:5e6329fe3fecedb1d1a02c3ea2172ee0fede6cea6e4aefb6a02d832dba78a310" },
 ]
 
 [[package]]
