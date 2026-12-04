@@ -1,6 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::de::{self, Deserializer};
 use serde::Deserialize;
 use thiserror::Error;
@@ -12,6 +13,7 @@ pub struct Config {
     pub test_section: TestSection,
     pub layout: Option<LayoutSection>,
     pub suggest: SuggestConfig,
+    pub keys: KeysConfig,
 }
 
 impl Default for Config {
@@ -20,6 +22,144 @@ impl Default for Config {
             test_section: TestSection::default(),
             layout: Some(LayoutSection::builtin()),
             suggest: SuggestConfig::default(),
+            keys: KeysConfig::default(),
+        }
+    }
+}
+
+/// A single key press: modifiers plus one key code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub modifiers: KeyModifiers,
+    pub code: KeyCode,
+}
+
+impl Chord {
+    pub const DEFAULT_HELP: Chord = Chord {
+        modifiers: KeyModifiers::ALT,
+        code: KeyCode::Char('h'),
+    };
+
+    /// Parses `mod+...+key` case-insensitively; reserved chords are rejected at deserialize time.
+    pub fn parse(text: &str) -> Result<Chord, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("empty key chord".to_owned());
+        }
+        let tokens: Vec<&str> = text.split('+').map(str::trim).collect();
+        let (key, modifier_tokens) = tokens.split_last().expect("split yields one token");
+        let mut modifiers = KeyModifiers::NONE;
+        for token in modifier_tokens {
+            modifiers |= match token.to_ascii_lowercase().as_str() {
+                "alt" => KeyModifiers::ALT,
+                "ctrl" => KeyModifiers::CONTROL,
+                "shift" => KeyModifiers::SHIFT,
+                "" => return Err(format!("empty token in key chord `{text}`")),
+                _ => return Err(format!("unknown modifier `{token}`")),
+            };
+        }
+        Ok(Chord {
+            modifiers,
+            code: parse_key(key, text)?,
+        })
+    }
+
+    /// Exact modifier and key match against one key press.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn matches(&self, key: &KeyEvent) -> bool {
+        key.code == self.code && key.modifiers == self.modifiers
+    }
+
+    /// Title-case display such as `Alt+h`; round-trips through `parse`.
+    pub fn label(&self) -> String {
+        let mut parts = Vec::new();
+        if self.modifiers.contains(KeyModifiers::CONTROL) {
+            parts.push("Ctrl".to_owned());
+        }
+        if self.modifiers.contains(KeyModifiers::ALT) {
+            parts.push("Alt".to_owned());
+        }
+        if self.modifiers.contains(KeyModifiers::SHIFT) {
+            parts.push("Shift".to_owned());
+        }
+        parts.push(key_label(self.code));
+        parts.join("+")
+    }
+
+    fn reserved_for(&self) -> Option<&'static str> {
+        let ctrl = self.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = self.modifiers.contains(KeyModifiers::ALT);
+        let types_text = self.modifiers.difference(KeyModifiers::SHIFT).is_empty();
+        match self.code {
+            KeyCode::Char('c') if ctrl => Some("quit"),
+            KeyCode::Char('q') if alt => Some("quit"),
+            KeyCode::Char(c) if alt && c.is_ascii_digit() => Some("pane focus"),
+            KeyCode::Char(_) if types_text => Some("prompt text entry"),
+            KeyCode::Enter if types_text => Some("prompt submit"),
+            KeyCode::Tab => Some("suggestion accept"),
+            KeyCode::Esc => Some("suggestion dismiss"),
+            KeyCode::Backspace => Some("prompt editing"),
+            _ => None,
+        }
+    }
+}
+
+fn parse_key(token: &str, text: &str) -> Result<KeyCode, String> {
+    match token.to_ascii_lowercase().as_str() {
+        "" => Err(format!("missing key in key chord `{text}`")),
+        "esc" => Ok(KeyCode::Esc),
+        "tab" => Ok(KeyCode::Tab),
+        "backspace" => Ok(KeyCode::Backspace),
+        "enter" => Ok(KeyCode::Enter),
+        "alt" | "ctrl" | "shift" => Err(format!("missing key after modifier `{token}`")),
+        _ => {
+            let mut chars = token.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_ascii_graphic() => {
+                    Ok(KeyCode::Char(c.to_ascii_lowercase()))
+                }
+                _ => Err(format!("unknown key `{token}`")),
+            }
+        }
+    }
+}
+
+fn key_label(code: KeyCode) -> String {
+    match code {
+        KeyCode::Char(c) => c.to_string(),
+        KeyCode::Esc => "Esc".to_owned(),
+        KeyCode::Tab => "Tab".to_owned(),
+        KeyCode::Backspace => "Backspace".to_owned(),
+        KeyCode::Enter => "Enter".to_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+impl<'de> Deserialize<'de> for Chord {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let chord = Chord::parse(&text).map_err(<D::Error as de::Error>::custom)?;
+        match chord.reserved_for() {
+            Some(binding) => Err(<D::Error as de::Error>::custom(format!(
+                "{} is reserved for {binding}",
+                chord.label()
+            ))),
+            None => Ok(chord),
+        }
+    }
+}
+
+/// The `[keys]` table.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct KeysConfig {
+    pub help: Chord,
+}
+
+impl Default for KeysConfig {
+    fn default() -> Self {
+        Self {
+            help: Chord::DEFAULT_HELP,
         }
     }
 }
@@ -416,6 +556,7 @@ mod tests {
                 suggest: SuggestConfig {
                     matcher: "nucleo".to_string(),
                 },
+                keys: KeysConfig::default(),
             }
         );
     }
@@ -604,5 +745,175 @@ mod tests {
         let message = message.expect("one message for invalid layout");
         assert!(message.contains("layout.toml"), "{message}");
         assert!(message.contains("layout"), "{message}");
+    }
+
+    fn keys_message(tag: &str, body: &str) -> String {
+        let dir = TempDir::new(tag);
+        let path = dir.write("keys.toml", body);
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config, Config::default());
+        message.expect("message for bad keys")
+    }
+
+    fn assert_reserved(tag: &str, value: &str, label: &str, reason: &str) {
+        let message = keys_message(tag, &format!("[keys]\nhelp = \"{value}\"\n"));
+        assert!(message.contains("keys.help"), "{message}");
+        assert!(message.contains(label), "{message}");
+        assert!(message.contains(reason), "{message}");
+    }
+
+    #[test]
+    fn chord_parses_alt_h() {
+        assert_eq!(Chord::parse("alt+h"), Ok(Chord::DEFAULT_HELP));
+    }
+
+    #[test]
+    fn chord_parses_alt_j() {
+        assert_eq!(
+            Chord::parse("alt+j"),
+            Ok(Chord {
+                modifiers: KeyModifiers::ALT,
+                code: KeyCode::Char('j'),
+            })
+        );
+    }
+
+    #[test]
+    fn chord_parses_multiple_modifiers_case_insensitively() {
+        let expected = Chord {
+            modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            code: KeyCode::Char('x'),
+        };
+        assert_eq!(Chord::parse("ctrl+shift+x"), Ok(expected));
+        assert_eq!(Chord::parse(" Shift + CTRL + X "), Ok(expected));
+    }
+
+    #[test]
+    fn chord_parses_named_keys() {
+        assert_eq!(Chord::parse("esc").unwrap().code, KeyCode::Esc);
+        assert_eq!(Chord::parse("TAB").unwrap().code, KeyCode::Tab);
+        assert_eq!(Chord::parse("backspace").unwrap().code, KeyCode::Backspace);
+        assert_eq!(Chord::parse("alt+enter").unwrap().code, KeyCode::Enter);
+    }
+
+    #[test]
+    fn chord_parse_malformed_names_bad_token() {
+        assert!(Chord::parse("nope").unwrap_err().contains("nope"));
+        assert!(Chord::parse("").is_err());
+        assert!(Chord::parse("alt+").is_err());
+        assert!(Chord::parse("alt").unwrap_err().contains("alt"));
+        assert!(Chord::parse("hyper+h").unwrap_err().contains("hyper"));
+    }
+
+    #[test]
+    fn keys_help_malformed_names_keys_help_path() {
+        let message = keys_message("nope", "[keys]\nhelp = \"nope\"\n");
+        assert!(message.contains("keys.help"), "{message}");
+        assert!(message.contains("nope"), "{message}");
+        let message = keys_message("empty", "[keys]\nhelp = \"\"\n");
+        assert!(message.contains("keys.help"), "{message}");
+    }
+
+    #[test]
+    fn collision_ctrl_c_is_rejected() {
+        assert_reserved("ctrlc", "ctrl+c", "Ctrl+c", "quit");
+    }
+
+    #[test]
+    fn collision_alt_q_is_rejected() {
+        assert_reserved("altq", "alt+q", "Alt+q", "quit");
+    }
+
+    #[test]
+    fn collision_alt_digit_is_rejected() {
+        assert_reserved("alt3", "alt+3", "Alt+3", "pane focus");
+    }
+
+    #[test]
+    fn collision_tab_is_rejected() {
+        assert_reserved("tab", "tab", "Tab", "suggestion accept");
+    }
+
+    #[test]
+    fn collision_esc_is_rejected() {
+        assert_reserved("esc", "esc", "Esc", "suggestion dismiss");
+    }
+
+    #[test]
+    fn collision_plain_char_is_rejected() {
+        assert_reserved("plainh", "h", "h", "prompt text entry");
+    }
+
+    #[test]
+    fn collision_backspace_is_rejected() {
+        assert_reserved("backspace", "backspace", "Backspace", "prompt editing");
+    }
+
+    #[test]
+    fn collision_enter_is_rejected() {
+        assert_reserved("enter", "enter", "Enter", "prompt submit");
+    }
+
+    #[test]
+    fn collision_shift_enter_is_rejected() {
+        assert_reserved("shiftenter", "shift+enter", "Shift+Enter", "prompt submit");
+    }
+
+    #[test]
+    fn alt_and_ctrl_enter_stay_bindable() {
+        assert_eq!(Chord::parse("alt+enter").unwrap().code, KeyCode::Enter);
+        assert_eq!(Chord::parse("ctrl+enter").unwrap().code, KeyCode::Enter);
+        let config: Config = toml::from_str("[keys]\nhelp = \"ctrl+enter\"\n").unwrap();
+        assert_eq!(config.keys.help.code, KeyCode::Enter);
+        let config: Config = toml::from_str("[keys]\nhelp = \"alt+enter\"\n").unwrap();
+        assert_eq!(config.keys.help.code, KeyCode::Enter);
+    }
+
+    #[test]
+    fn absent_keys_section_equals_default() {
+        let config: Config = toml::from_str("").unwrap();
+        assert_eq!(config.keys, KeysConfig::default());
+        let config: Config = toml::from_str("[keys]\n").unwrap();
+        assert_eq!(config.keys.help, Chord::DEFAULT_HELP);
+    }
+
+    #[test]
+    fn keys_help_override_parses() {
+        let config: Config = toml::from_str("[keys]\nhelp = \"ctrl+shift+x\"\n").unwrap();
+        assert_eq!(
+            config.keys.help,
+            Chord {
+                modifiers: KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+                code: KeyCode::Char('x'),
+            }
+        );
+    }
+
+    #[test]
+    fn chord_matches_exact_press_and_label_round_trips() {
+        let help = Chord::DEFAULT_HELP;
+        assert!(help.matches(&KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT)));
+        assert!(!help.matches(&KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE)));
+        assert!(!help.matches(&KeyEvent::new(
+            KeyCode::Char('h'),
+            KeyModifiers::ALT | KeyModifiers::CONTROL,
+        )));
+        assert_eq!(help.label(), "Alt+h");
+        for text in [
+            "alt+h",
+            "ctrl+shift+x",
+            "alt+esc",
+            "alt+backspace",
+            "alt+enter",
+        ] {
+            let chord = Chord::parse(text).unwrap();
+            assert_eq!(Chord::parse(&chord.label()), Ok(chord), "{text}");
+        }
+    }
+
+    #[test]
+    fn example_file_parses_to_defaults() {
+        let config: Config = toml::from_str(include_str!("../ats-tui.example.toml")).unwrap();
+        assert_eq!(config, Config::default());
     }
 }
