@@ -927,6 +927,45 @@ mod tests {
     }
 
     #[test]
+    fn shift_letter_chord_is_bindable_and_matches_uppercase_press() {
+        let chord = Chord::parse("shift+h").unwrap();
+        assert_eq!(chord.code, KeyCode::Char('h'));
+        assert_eq!(chord.modifiers, KeyModifiers::SHIFT);
+        assert!(chord.matches(&press(KeyCode::Char('H'), KeyModifiers::SHIFT)));
+        let config: Config = toml::from_str("[keys]\nhelp = \"shift+h\"\n").unwrap();
+        assert_eq!(config.keys.help, chord);
+    }
+
+    #[test]
+    fn shift_tab_chord_is_bindable_from_config() {
+        let config: Config = toml::from_str("[keys]\nhelp = \"shift+tab\"\n").unwrap();
+        assert_eq!(config.keys.help.code, KeyCode::Tab);
+        assert_eq!(config.keys.help.modifiers, KeyModifiers::SHIFT);
+        assert!(config
+            .keys
+            .help
+            .matches(&press(KeyCode::BackTab, KeyModifiers::SHIFT)));
+    }
+
+    #[test]
+    fn plain_and_other_tab_chords_stay_reserved() {
+        assert_reserved("tab2", "tab", "Tab", "suggestion accept");
+        assert_reserved("alttab", "alt+tab", "Alt+Tab", "suggestion accept");
+        assert_reserved(
+            "alshtab",
+            "alt+shift+tab",
+            "Alt+Shift+Tab",
+            "suggestion accept",
+        );
+        assert_reserved("ctrltab", "ctrl+tab", "Ctrl+Tab", "suggestion accept");
+    }
+
+    #[test]
+    fn shift_non_letter_char_stays_reserved() {
+        assert_reserved("shift1", "shift+1", "Shift+1", "prompt text entry");
+    }
+
+    #[test]
     fn chord_matches_uppercase_shifted_letter_press() {
         let chord = Chord::parse("alt+shift+h").unwrap();
         assert!(chord.matches(&press(
