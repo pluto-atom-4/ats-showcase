@@ -9,3 +9,8 @@
 # [debug]
 # log_keys = false
 # log_path = "ats-tui.log"   # relative paths resolve against the repo root
+
+# Two-pane layout: `response` then `prompt`, sizes sum to 100; omitted panes are not drawn.
+# [layout]
+# direction = "horizontal"
+# panes = [{ name = "response", size = 70 }, { name = "prompt", size = 30 }]
