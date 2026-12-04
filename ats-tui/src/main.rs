@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use app::{App, Command};
 use crossterm::event::{self, Event};
+use matcher::Matcher;
 use mcp_client::McpClient;
 use ratatui::DefaultTerminal;
 use serde_json::json;
@@ -99,6 +100,12 @@ fn load_startup_config(args: &[String]) -> Result<(config::Config, Vec<String>),
     Ok((config, message.into_iter().collect()))
 }
 
+fn build_matcher_with_startup(matcher_name: &str, startup: &mut Vec<String>) -> Box<dyn Matcher> {
+    let (matcher, matcher_message) = matcher::build_matcher(matcher_name);
+    startup.extend(matcher_message);
+    matcher
+}
+
 fn build_command(spec: &str) -> Option<ProcessCommand> {
     let mut parts = spec.split_whitespace();
     let program = parts.next()?;
@@ -114,8 +121,7 @@ fn main() -> io::Result<()> {
         eprintln!("error: {message}");
         std::process::exit(2);
     });
-    let (matcher, matcher_message) = matcher::build_matcher(&config.suggest.matcher);
-    startup.extend(matcher_message);
+    let matcher = build_matcher_with_startup(&config.suggest.matcher, &mut startup);
     let help_key = config.keys.help;
     let key_log = keylog::for_config(&config.debug, &repo_root());
     install_panic_hook();
@@ -379,8 +385,7 @@ mod tests {
         let (config, mut startup) =
             load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
                 .expect("valid file loads");
-        let (_, matcher_message) = matcher::build_matcher(&config.suggest.matcher);
-        startup.extend(matcher_message);
+        build_matcher_with_startup(&config.suggest.matcher, &mut startup);
         assert_eq!(
             startup,
             vec!["unknown matcher `foo`, using nucleo".to_owned()]
