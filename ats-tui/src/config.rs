@@ -168,7 +168,7 @@ impl<'de> Deserialize<'de> for Chord {
 
 /// The `[keys]` table.
 #[derive(Debug, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct KeysConfig {
     pub help: Chord,
 }
@@ -185,7 +185,7 @@ const DEFAULT_LOG_FILE: &str = "ats-tui.log";
 
 /// The `[debug]` table.
 #[derive(Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct DebugConfig {
     pub log_keys: bool,
     pub log_path: Option<String>,
@@ -199,7 +199,7 @@ impl DebugConfig {
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SuggestConfig {
     /// Unknown names fall back to nucleo in `matcher::build_matcher`, not here.
     pub matcher: String,
@@ -220,6 +220,7 @@ impl Config {
 }
 
 #[derive(Debug, Deserialize, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct TestSection {
     #[serde(default)]
     pub value: Option<String>,
@@ -571,13 +572,60 @@ mod tests {
     }
 
     #[test]
-    fn load_unknown_keys_and_tables_are_ignored() {
-        let dir = TempDir::new("unknown");
-        let body = "top = 1\n[other]\nx = 2\n[test_section]\nvalue = \"v\"\nextra = true\n";
-        let path = dir.write("unknown.toml", body);
+    fn top_level_unknown_key_and_table_still_ignored() {
+        let dir = TempDir::new("toplevel");
+        let body = "top = 1\n[other]\nx = 2\n[test_section]\nvalue = \"v\"\n";
+        let path = dir.write("toplevel.toml", body);
         let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
         assert_eq!(config.test_section.value.as_deref(), Some("v"));
         assert_eq!(message, None);
+    }
+
+    fn assert_unknown_key_rejected(tag: &str, body: &str, section: &str, key: &str) {
+        let dir = TempDir::new(tag);
+        let file = format!("{tag}.toml");
+        let path = dir.write(&file, body);
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config, Config::default());
+        let message = message.expect("message for unknown key");
+        assert!(message.contains(&file), "{message}");
+        assert!(message.contains(section), "{message}");
+        assert!(message.contains(key), "{message}");
+    }
+
+    #[test]
+    fn test_section_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "testsection",
+            "[test_section]\nvalue = \"v\"\nextra = true\n",
+            "test_section",
+            "extra",
+        );
+    }
+
+    #[test]
+    fn suggest_matcher_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "suggestmatchr",
+            "[suggest]\nmatchr = \"x\"\n",
+            "suggest",
+            "matchr",
+        );
+    }
+
+    #[test]
+    fn keys_unknown_key_is_rejected() {
+        assert_unknown_key_rejected("keysfocus", "[keys]\nfocus = \"alt+f\"\n", "keys", "focus");
+    }
+
+    #[test]
+    fn debug_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "debugpathh",
+            "[debug]\nlog_pathh = \"x.log\"\n",
+            "debug",
+            "log_pathh",
+        );
     }
 
     #[test]
