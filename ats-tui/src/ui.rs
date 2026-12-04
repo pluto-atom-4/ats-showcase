@@ -573,4 +573,16 @@ panes = [
         assert_eq!(areas["prompt"], Rect::new(0, 0, 60, 30));
         assert_eq!(areas["response"], Rect::new(60, 0, 36, 30));
     }
+
+    #[test]
+    fn runtime_hidden_pane_is_absent_from_rendered_frame() {
+        let mut app = App::default();
+        app.hide_pane("sessions");
+        let buffer = render(&app, 120, 30);
+        let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
+        assert!(!all.contains("Sessions"), "{all}");
+        assert!(!all.contains("(no sessions)"), "{all}");
+        assert!(all.contains("Prompt"), "{all}");
+        assert!(all.contains("Response"), "{all}");
+    }
 }
