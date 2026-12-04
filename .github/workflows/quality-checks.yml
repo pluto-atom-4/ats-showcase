@@ -103,9 +103,6 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         run: uv sync --all-extras && uv run python --version
 
-      - name: Download spaCy model
-        if: needs.changes.outputs.code == 'true'
-        run: uv run python -m spacy download en_core_web_md
 
       - name: Validate pre-commit config
         run: uv run pre-commit validate-config
@@ -198,9 +195,6 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         run: uv sync --all-extras && uv run python --version
 
-      - name: Download spaCy model
-        if: needs.changes.outputs.code == 'true'
-        run: uv run python -m spacy download en_core_web_md
 
       - name: Run poc tests with coverage
         if: needs.changes.outputs.poc == 'true'
