@@ -1,21 +1,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::config::LayoutSection;
+use crate::config::{Chord, LayoutSection};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
-const HELP_TEXT: &str = "Commands:\n\
-stats\n\
-query <keyword> [min_score]\n\
-Keys:\n\
-Enter submit (prompt focused)\n\
-Tab accept suggestion (list open)\n\
-Alt+1/2/3 focus prompt/response/sessions\n\
-Alt+h this help\n\
-Alt+q quit\n\
-Ctrl+C quit\n\
-Help window: Esc close, Up/Down/PageUp/PageDown scroll";
 const WAITING_HINT: &str = "[waiting...]";
 const FLOATING_PAGE: i16 = 10;
 
@@ -87,6 +76,23 @@ pub fn focus_for_digit(c: char, panes: &[PaneDef]) -> Option<usize> {
     }
 }
 
+fn help_text(help_key: &Chord) -> String {
+    format!(
+        "Commands:\n\
+stats\n\
+query <keyword> [min_score]\n\
+Keys:\n\
+Enter submit (prompt focused)\n\
+Tab accept suggestion (list open)\n\
+Alt+1/2/3 focus prompt/response/sessions\n\
+{} this help\n\
+Alt+q quit\n\
+Ctrl+C quit\n\
+Help window: Esc close, Up/Down/PageUp/PageDown scroll",
+        help_key.label()
+    )
+}
+
 pub struct Suggestions {
     pub matches: Vec<suggest::RankedMatch>,
     pub selected: usize,
@@ -111,6 +117,7 @@ pub struct App {
     pub floating: Option<(FloatingWindow, Focus)>,
     pub layout: LayoutSection,
     pub matcher: Box<dyn Matcher>,
+    pub help_key: Chord,
 }
 
 impl Default for App {
@@ -128,11 +135,17 @@ impl Default for App {
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
+            help_key: Chord::DEFAULT_HELP,
         }
     }
 }
 
 impl App {
+    pub fn with_help_key(mut self, chord: Chord) -> Self {
+        self.help_key = chord;
+        self
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) {
         if key.kind != KeyEventKind::Press {
             return;
@@ -146,10 +159,13 @@ impl App {
             self.handle_floating_key(key.code);
             return;
         }
+        if self.help_key.matches(&key) {
+            self.open_floating("Help", &help_text(&self.help_key));
+            return;
+        }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Char('q') if alt => self.should_quit = true,
-            KeyCode::Char('h') if alt => self.open_floating("Help", HELP_TEXT),
             KeyCode::Char(c) if alt && c.is_ascii_digit() => {
                 if let Some(index) = focus_for_digit(c, PANES) {
                     self.focus = Focus(index);
