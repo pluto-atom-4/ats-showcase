@@ -1,6 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Chord, LayoutSection};
+use crate::keylog::{KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
@@ -118,6 +119,7 @@ pub struct App {
     pub layout: LayoutSection,
     pub matcher: Box<dyn Matcher>,
     pub help_key: Chord,
+    pub key_log: Box<dyn KeyLog>,
 }
 
 impl Default for App {
@@ -136,6 +138,7 @@ impl Default for App {
             floating: None,
             layout: LayoutSection::builtin(),
             help_key: Chord::DEFAULT_HELP,
+            key_log: Box::new(NoKeyLog),
         }
     }
 }
@@ -146,10 +149,16 @@ impl App {
         self
     }
 
+    pub fn with_key_log(mut self, key_log: Box<dyn KeyLog>) -> Self {
+        self.key_log = key_log;
+        self
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) {
         if key.kind != KeyEventKind::Press {
             return;
         }
+        self.key_log.record(&key);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && key.code == KeyCode::Char('c') {
             self.should_quit = true;

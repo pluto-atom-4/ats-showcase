@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod keylog;
 mod matcher;
 mod mcp_client;
 mod suggest;
@@ -116,6 +117,7 @@ fn main() -> io::Result<()> {
     let (matcher, matcher_message) = matcher::build_matcher(&config.suggest.matcher);
     startup.extend(matcher_message);
     let help_key = config.keys.help;
+    let key_log = keylog::for_config(&config.debug, &repo_root());
     let layout = config.into_layout();
     install_panic_hook();
     let runtime = Runtime::new()?;
@@ -128,7 +130,8 @@ fn main() -> io::Result<()> {
         matcher,
         ..App::default()
     }
-    .with_help_key(help_key);
+    .with_help_key(help_key)
+    .with_key_log(key_log);
     app.push_startup(&startup);
     let client = start_server(&runtime, &mut app).map(Arc::new);
     let mut calls = Calls::new();

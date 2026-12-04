@@ -14,3 +14,6 @@ nucleo-matcher = "=0.3.1"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"
 serde_path_to_error = "0.1.20"
+log = { version = "0.4.35", default-features = false }
+fern = { version = "0.7.1", default-features = false }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
