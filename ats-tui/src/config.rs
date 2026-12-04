@@ -14,6 +14,7 @@ pub struct Config {
     pub layout: Option<LayoutSection>,
     pub suggest: SuggestConfig,
     pub keys: KeysConfig,
+    pub debug: DebugConfig,
 }
 
 impl Default for Config {
@@ -23,6 +24,7 @@ impl Default for Config {
             layout: Some(LayoutSection::builtin()),
             suggest: SuggestConfig::default(),
             keys: KeysConfig::default(),
+            debug: DebugConfig::default(),
         }
     }
 }
@@ -160,6 +162,23 @@ impl Default for KeysConfig {
         Self {
             help: Chord::DEFAULT_HELP,
         }
+    }
+}
+
+const DEFAULT_LOG_FILE: &str = "ats-tui.log";
+
+/// The `[debug]` table.
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DebugConfig {
+    pub log_keys: bool,
+    pub log_path: Option<String>,
+}
+
+impl DebugConfig {
+    /// Resolves `log_path` against `root`; an absolute path is kept as-is.
+    pub fn log_file(&self, root: &Path) -> PathBuf {
+        root.join(self.log_path.as_deref().unwrap_or(DEFAULT_LOG_FILE))
     }
 }
 
@@ -556,8 +575,56 @@ mod tests {
                     matcher: "nucleo".to_string(),
                 },
                 keys: KeysConfig::default(),
+                debug: DebugConfig::default(),
             }
         );
+    }
+
+    #[test]
+    fn debug_section_defaults_off_with_no_path() {
+        let config: Config = toml::from_str("").unwrap();
+        assert!(!config.debug.log_keys);
+        assert_eq!(config.debug.log_path, None);
+        let config: Config = toml::from_str("[debug]\n").unwrap();
+        assert_eq!(config.debug, DebugConfig::default());
+    }
+
+    #[test]
+    fn debug_section_parses_log_keys_and_path() {
+        let config: Config =
+            toml::from_str("[debug]\nlog_keys = true\nlog_path = \"keys.log\"\n").unwrap();
+        assert!(config.debug.log_keys);
+        assert_eq!(config.debug.log_path.as_deref(), Some("keys.log"));
+    }
+
+    #[test]
+    fn debug_wrong_type_names_field_path() {
+        let dir = TempDir::new("debugtype");
+        let path = dir.write("debug.toml", "[debug]\nlog_keys = \"yes\"\n");
+        match load(&path).unwrap_err() {
+            ConfigError::Field { key, .. } => assert_eq!(key, "debug.log_keys"),
+            other => panic!("expected Field error, got {other}"),
+        }
+    }
+
+    #[test]
+    fn debug_log_file_joins_relative_and_keeps_absolute() {
+        let root = Path::new("/repo");
+        assert_eq!(
+            DebugConfig::default().log_file(root),
+            root.join("ats-tui.log")
+        );
+        let relative = DebugConfig {
+            log_keys: true,
+            log_path: Some("logs/keys.log".to_owned()),
+        };
+        assert_eq!(relative.log_file(root), root.join("logs/keys.log"));
+        let absolute = std::env::temp_dir().join("keys.log");
+        let absolute_cfg = DebugConfig {
+            log_keys: true,
+            log_path: Some(absolute.display().to_string()),
+        };
+        assert_eq!(absolute_cfg.log_file(root), absolute);
     }
 
     #[test]
