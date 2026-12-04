@@ -89,13 +89,17 @@ impl Chord {
         let ctrl = self.modifiers.contains(KeyModifiers::CONTROL);
         let alt = self.modifiers.contains(KeyModifiers::ALT);
         let types_text = self.modifiers.difference(KeyModifiers::SHIFT).is_empty();
+        let shift_only = self.modifiers == KeyModifiers::SHIFT;
         match self.code {
             KeyCode::Char('c') if ctrl => Some("quit"),
             KeyCode::Char('q') if alt => Some("quit"),
             KeyCode::Char(c) if alt && c.is_ascii_digit() => Some("pane focus"),
-            KeyCode::Char(_) if types_text => Some("prompt text entry"),
+            // Shift+letter is bindable; it takes that capital away from the prompt.
+            KeyCode::Char(c) if types_text && !(shift_only && c.is_ascii_alphabetic()) => {
+                Some("prompt text entry")
+            }
             KeyCode::Enter if types_text => Some("prompt submit"),
-            KeyCode::Tab => Some("suggestion accept"),
+            KeyCode::Tab if !shift_only => Some("suggestion accept"),
             KeyCode::Esc => Some("suggestion dismiss"),
             KeyCode::Backspace => Some("prompt editing"),
             _ => None,
