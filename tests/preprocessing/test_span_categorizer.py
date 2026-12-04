@@ -23,29 +23,15 @@ from src.preprocessing.span_categorizer import (
 
 
 @pytest.fixture(scope="session")
-def nlp() -> Language:
-    """Load plain en_core_web_md model (no pipeline changes), shared across tests.
-
-    Returns:
-        spaCy Language model
-    """
-    try:
-        return spacy.load("en_core_web_md")
-    except OSError:
-        pytest.skip("en_core_web_md not installed")
+def nlp(spacy_model: Language) -> Language:
+    """Plain en_core_web_md pipeline shared across tests."""
+    return spacy_model
 
 
 @pytest.fixture(scope="session")
-def spacy_model() -> Generator[Language, None, None]:
-    """Load spaCy model with requirement_filter and span_categorizer components.
-
-    Yields:
-        Configured spaCy Language model
-    """
-    try:
-        nlp = spacy.load("en_core_web_md")
-    except OSError:
-        pytest.skip("en_core_web_md not installed")
+def configured_model(spacy_model: Language) -> Generator[Language, None, None]:
+    # Do not add pipes to spacy_model: it is session-scoped and shared by every test.
+    nlp = spacy.load("en_core_web_md")
 
     for component_name in ["ner"]:
         if component_name in nlp.pipe_names:
@@ -259,10 +245,10 @@ class TestExpandSpan:
 class TestSpanCategorizerComponent:
     """Thin integration tests for span_categorizer() component."""
 
-    def test_component_with_valid_requirements(self, spacy_model: Language) -> None:
+    def test_component_with_valid_requirements(self, configured_model: Language) -> None:
         """span_categorizer processes valid Phase 8a requirements."""
         text = "Required: 5+ years Python experience"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert doc._.requirements is not None
 
@@ -270,10 +256,10 @@ class TestSpanCategorizerComponent:
         if len(doc._.requirements) > 0:
             assert len(doc._.requirement_spans) > 0
 
-    def test_component_skips_invalid_boundaries(self, spacy_model: Language) -> None:
+    def test_component_skips_invalid_boundaries(self, configured_model: Language) -> None:
         """span_categorizer handles requirements with invalid boundaries gracefully."""
         text = "Required: Python"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert hasattr(doc._, "requirement_spans")
 
@@ -281,7 +267,7 @@ class TestSpanCategorizerComponent:
 class TestEdgeCases:
     """Test specific edge case behaviors."""
 
-    def test_negation_handling(self, spacy_model: Language) -> None:
+    def test_negation_handling(self, configured_model: Language) -> None:
         """Pure negations should not produce spans (filtered by Phase 8a)."""
         pure_negation_cases = [
             "No experience required",
@@ -289,79 +275,79 @@ class TestEdgeCases:
         ]
 
         for text in pure_negation_cases:
-            doc = spacy_model(text)
+            doc = configured_model(text)
             assert len(doc._.requirement_spans) == 0, f"Pure negation not filtered: {text}"
 
-    def test_compound_conjunction_and(self, spacy_model: Language) -> None:
+    def test_compound_conjunction_and(self, configured_model: Language) -> None:
         """Conjunctions with 'and' should create compound spans."""
         text = "Required: 5+ years Python and strong REST API design skills"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) == 1
         span = doc._.requirement_spans[0]
         assert span["span_type"] == "compound"
         assert span["conjunct_count"] == 2
 
-    def test_compound_conjunction_or(self, spacy_model: Language) -> None:
+    def test_compound_conjunction_or(self, configured_model: Language) -> None:
         """Conjunctions with 'or' should create compound spans."""
         text = "Knowledge of Docker or Kubernetes or containerization tools"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) == 1
         span = doc._.requirement_spans[0]
         assert span["span_type"] == "compound"
         assert span["conjunct_count"] == 3
 
-    def test_parenthetical_context(self, spacy_model: Language) -> None:
+    def test_parenthetical_context(self, configured_model: Language) -> None:
         """Parenthetical content is handled correctly."""
         text = "Required: 5+ years (in production environments)"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) >= 1
 
-    def test_comma_separated_list(self, spacy_model: Language) -> None:
+    def test_comma_separated_list(self, configured_model: Language) -> None:
         """Comma-separated lists are extracted correctly."""
         text = "Must have Python, Java, and C++"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) >= 1
         if len(doc._.requirement_spans) > 0:
             span = doc._.requirement_spans[0]
             assert span["start_token"] <= span["end_token"]
 
-    def test_hyphenated_compound(self, spacy_model: Language) -> None:
+    def test_hyphenated_compound(self, configured_model: Language) -> None:
         """Hyphenated words should not break span boundaries."""
         text = "Required: cross-functional team management and leadership"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) == 1
         span = doc._.requirement_spans[0]
 
         assert "cross-functional" in span["span_text"] or "cross" in span["span_text"]
 
-    def test_sentence_boundary(self, spacy_model: Language) -> None:
+    def test_sentence_boundary(self, configured_model: Language) -> None:
         """Spans should stop at sentence boundaries (period, semicolon)."""
         text = "Required: 5+ years Python experience. Knowledge of Docker also preferred."
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) >= 1
 
         first_span = doc._.requirement_spans[0]
         assert "." not in first_span["span_text"]
 
-    def test_multiple_degree_options(self, spacy_model: Language) -> None:
+    def test_multiple_degree_options(self, configured_model: Language) -> None:
         """Degree alternatives should create compound spans."""
         text = "Bachelor's degree in Computer Science or equivalent"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) == 1
         span = doc._.requirement_spans[0]
         assert span["span_type"] == "compound"
 
-    def test_infinitive_phrase(self, spacy_model: Language) -> None:
+    def test_infinitive_phrase(self, configured_model: Language) -> None:
         """Infinitive phrases (ability to...) should extract correctly."""
         text = "Ability to manage complex projects"
-        doc = spacy_model(text)
+        doc = configured_model(text)
 
         assert len(doc._.requirement_spans) == 1
         span = doc._.requirement_spans[0]

@@ -18,16 +18,10 @@ import src.preprocessing.requirement_filter  # noqa: F401
 
 
 @pytest.fixture(scope="session")
-def nlp() -> Language:
-    """Initialize spaCy Language object with requirement_filter component.
-
-    The requirement_filter component is registered via @Language.component decorator,
-    so we just need to load the model and add the component to the pipeline.
-    """
-    try:
-        nlp = spacy.load("en_core_web_md")
-    except OSError:
-        pytest.skip("spaCy model 'en_core_web_md' not available")
+def nlp(spacy_model: Language) -> Language:
+    """Fresh en_core_web_md pipeline with requirement_filter added."""
+    # Do not add pipes to spacy_model: it is session-scoped and shared by every test.
+    nlp = spacy.load("en_core_web_md")
 
     if "requirement_filter" not in nlp.pipe_names:
         nlp.add_pipe("requirement_filter", last=True)
