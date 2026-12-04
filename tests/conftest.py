@@ -29,6 +29,7 @@ def pytest_configure(config):
 
 @pytest.fixture(scope="session")
 def spacy_model():
+    """Session en_core_web_md pipeline; skips the requesting test when the model is missing."""
     import spacy
 
     try:
