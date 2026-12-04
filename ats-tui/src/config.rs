@@ -285,7 +285,7 @@ impl<'de> Deserialize<'de> for LayoutSection {
     }
 }
 
-/// Validates in fixed order (shape, names, sizes, sums, direction); first error wins.
+/// Validates in fixed order (shape, unknown keys, names, sizes, sums, direction); first error wins.
 fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
     let table = raw.as_table().ok_or("layout must be a table")?;
     let entries = table
@@ -678,19 +678,19 @@ mod tests {
     #[test]
     fn layout_pane_unknown_key_is_rejected() {
         let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"prompt\", size = 30, sise = 1 }, { name = \"response\", size = 50 }, { name = \"sessions\", size = 20 }]\n";
-        assert_unknown_key_rejected("layoutpanesise", body, "layout", "sise");
+        assert_unknown_key_rejected("layoutpanesise", body, "layout pane", "sise");
     }
 
     #[test]
     fn layout_pair_unknown_key_is_rejected() {
         let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"sessions\", size = 25 }, { size = 75, dirn = 1, panes = [{ name = \"response\", size = 85 }, { name = \"prompt\", size = 15 }] }]\n";
-        assert_unknown_key_rejected("layoutpairdirn", body, "layout", "dirn");
+        assert_unknown_key_rejected("layoutpairdirn", body, "layout pair", "dirn");
     }
 
     #[test]
     fn layout_pair_child_unknown_key_is_rejected() {
         let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"sessions\", size = 25 }, { size = 75, panes = [{ name = \"response\", size = 85, extra = 1 }, { name = \"prompt\", size = 15 }] }]\n";
-        assert_unknown_key_rejected("layoutchildextra", body, "layout", "extra");
+        assert_unknown_key_rejected("layoutchildextra", body, "layout pair pane", "extra");
     }
 
     #[test]
