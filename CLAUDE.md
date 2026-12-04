@@ -26,11 +26,13 @@ Setup: `bash .claude/skills/pre-commit-enforce/setup.sh`.
 
 ```bash
 uv sync
-uv run python -m spacy download en_core_web_md
 uv run playwright install chromium
 cp .env.example .env  # Set ANTHROPIC_API_KEY
 # Database schema is created automatically on first JobStore()/AssessmentStore() call — no separate init step
 ```
+
+`uv sync` now installs the en_core_web_md spaCy model as a locked dependency, so no separate download step is needed locally.
+CI still runs its own download step until issue #1206 removes it.
 
 ---
 
