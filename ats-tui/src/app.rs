@@ -506,6 +506,18 @@ mod tests {
     }
 
     #[test]
+    fn alt_backspace_in_prompt_changes_nothing() {
+        let mut app = App {
+            prompt: "abc".to_string(),
+            ..App::default()
+        };
+        app.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT));
+        assert_eq!(app.prompt, "abc");
+        assert_eq!(app.focus, PROMPT_FOCUS);
+        assert!(!app.should_quit);
+    }
+
+    #[test]
     fn alt_q_quits() {
         let mut app = App::default();
         app.handle_key(alt('q'));
