@@ -899,4 +899,71 @@ mod tests {
         assert!(app.floating.is_none());
         assert_eq!(app.focus, Focus(1));
     }
+
+    fn app_with_help(text: &str) -> App {
+        App::default().with_help_key(Chord::parse(text).expect("valid chord"))
+    }
+
+    #[test]
+    fn default_help_chord_opens_help_with_its_label() {
+        let mut app = app_with_help("alt+h");
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert!(window.lines.join("\n").contains("Alt+h this help"));
+    }
+
+    #[test]
+    fn rebound_help_chord_opens_help() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(ctrl('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert_eq!(window.title, "Help");
+    }
+
+    #[test]
+    fn old_help_chord_does_nothing_once_rebound() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(alt('h'));
+        assert!(app.floating.is_none());
+        assert_eq!(app.prompt, "");
+    }
+
+    #[test]
+    fn help_window_shows_active_chord_only() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(ctrl('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        let text = window.lines.join("\n");
+        assert!(text.contains("Ctrl+h this help"));
+        assert!(!text.contains("Alt+h"));
+    }
+
+    #[test]
+    fn rebound_alt_enter_opens_help_without_submitting() {
+        let mut app = app_with_help("alt+enter");
+        type_line(&mut app, "stats");
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
+        assert!(app.floating.is_some());
+        assert_eq!(app.prompt, "stats");
+        assert_eq!(app.take_pending(), None);
+    }
+
+    #[test]
+    fn plain_enter_still_submits_when_alt_enter_rebound() {
+        let mut app = app_with_help("alt+enter");
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.take_pending(), Some(Command::Stats));
+    }
+
+    #[test]
+    fn alt_q_and_alt_digits_work_with_help_rebound() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(alt('2'));
+        assert_eq!(app.focus, Focus(1));
+        app.handle_key(alt('3'));
+        assert_eq!(app.focus, Focus(2));
+        app.handle_key(alt('q'));
+        assert!(app.should_quit);
+    }
 }
