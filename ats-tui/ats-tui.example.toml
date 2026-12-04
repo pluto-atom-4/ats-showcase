@@ -1,9 +1,14 @@
 # Chords: optional modifiers (alt, ctrl, shift) joined by "+", then one key:
 # a printable ASCII character, or esc, tab, backspace, enter. Case-insensitive.
-# Reserved and rejected: Ctrl+C, Alt+q, Alt+0-9, Esc, Backspace, Tab (except Shift+Tab), plain or
-# Shift-only Enter, and plain or Shift+non-letter characters (they type into the prompt).
+# Reserved and rejected: Ctrl+C, Alt+q, Alt+0-9 (except each pane's own default below), Esc,
+# Backspace, Tab (except Shift+Tab), plain or Shift-only Enter, and plain or Shift+non-letter
+# characters (they type into the prompt).
+# Pane focus chords: each replaces that pane's default, and no two keys may share a chord.
 # [keys]
 # help = "alt+h"
+# focus_prompt = "alt+1"
+# focus_response = "alt+2"
+# focus_sessions = "alt+3"
 #
 # Key-press debug log. Typed characters are logged as Char(_), never the character.
 # [debug]
