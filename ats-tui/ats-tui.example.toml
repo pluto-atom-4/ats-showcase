@@ -1,6 +1,6 @@
 # Chords: optional modifiers (alt, ctrl, shift) joined by "+", then one key:
 # a printable ASCII character, or esc, tab, backspace, enter. Case-insensitive.
-# Reserved and rejected: Ctrl+C, Alt+q, Alt+0-9, Tab, Esc, Backspace, plain or
-# Shift-only Enter, and plain or Shift-only characters (they type into the prompt).
+# Reserved and rejected: Ctrl+C, Alt+q, Alt+0-9, Esc, Backspace, Tab (except Shift+Tab), plain or
+# Shift-only Enter, and plain or Shift+non-letter characters (they type into the prompt).
 # [keys]
 # help = "alt+h"
