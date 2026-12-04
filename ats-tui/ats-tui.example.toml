@@ -4,3 +4,8 @@
 # Shift-only Enter, and plain or Shift-only characters (they type into the prompt).
 # [keys]
 # help = "alt+h"
+#
+# Key-press debug log. Typed characters are logged as Char(_), never the character.
+# [debug]
+# log_keys = false
+# log_path = "ats-tui.log"   # relative paths resolve against the repo root
