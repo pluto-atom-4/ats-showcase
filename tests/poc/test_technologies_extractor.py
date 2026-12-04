@@ -10,8 +10,8 @@ from src.poc.technologies.patterns import HYPHEN_TECH_SUFFIXES, TECH_TERMS
 
 
 @pytest.fixture(scope="session")
-def nlp():
-    """Initialize spaCy model for TechExtractor."""
+def nlp(spacy_model):
+    # Do not add pipes to spacy_model: TechExtractor mutates the pipeline it is given.
     return spacy.load("en_core_web_md")
 
 

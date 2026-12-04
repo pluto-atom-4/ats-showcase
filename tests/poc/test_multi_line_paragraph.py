@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import spacy
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
@@ -30,12 +29,8 @@ from src.poc.tweak.multi_line_paragraph import (
 
 
 @pytest.fixture(scope="session")
-def nlp():
-    """Load spaCy model for testing."""
-    try:
-        return spacy.load("en_core_web_md")
-    except OSError:
-        return spacy.load("en_core_web_sm")
+def nlp(spacy_model):
+    return spacy_model
 
 
 @pytest.fixture
