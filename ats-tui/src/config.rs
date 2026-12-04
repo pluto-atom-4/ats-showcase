@@ -910,6 +910,93 @@ mod tests {
         }
     }
 
+    fn press(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn chord_matches_uppercase_shifted_letter_press() {
+        let chord = Chord::parse("alt+shift+h").unwrap();
+        assert!(chord.matches(&press(
+            KeyCode::Char('H'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT
+        )));
+        assert!(chord.matches(&press(
+            KeyCode::Char('h'),
+            KeyModifiers::ALT | KeyModifiers::SHIFT
+        )));
+    }
+
+    #[test]
+    fn chord_matches_ctrl_shift_letter_and_ignores_shift_on_letters() {
+        let chord = Chord::parse("ctrl+shift+x").unwrap();
+        assert!(chord.matches(&press(
+            KeyCode::Char('X'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+        assert!(chord.matches(&press(
+            KeyCode::Char('x'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+        assert!(chord.matches(&press(KeyCode::Char('x'), KeyModifiers::CONTROL)));
+        assert!(Chord::parse("ctrl+x").unwrap().matches(&press(
+            KeyCode::Char('X'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+    }
+
+    #[test]
+    fn chord_matches_rejects_other_letter_or_modifier() {
+        assert!(!Chord::parse("ctrl+x")
+            .unwrap()
+            .matches(&press(KeyCode::Char('y'), KeyModifiers::CONTROL)));
+        assert!(!Chord::parse("alt+h")
+            .unwrap()
+            .matches(&press(KeyCode::Char('h'), KeyModifiers::CONTROL)));
+        assert!(!Chord::parse("alt+h").unwrap().matches(&press(
+            KeyCode::Char('H'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+    }
+
+    #[test]
+    fn shift_tab_chord_matches_backtab_only() {
+        let chord = Chord::parse("shift+tab").unwrap();
+        assert!(chord.matches(&press(KeyCode::BackTab, KeyModifiers::SHIFT)));
+        assert!(chord.matches(&press(KeyCode::BackTab, KeyModifiers::NONE)));
+        assert!(!chord.matches(&press(KeyCode::Tab, KeyModifiers::NONE)));
+        assert!(!chord.matches(&press(
+            KeyCode::BackTab,
+            KeyModifiers::ALT | KeyModifiers::SHIFT
+        )));
+    }
+
+    #[test]
+    fn alt_and_ctrl_enter_matching_stays_exact() {
+        let alt_enter = Chord::parse("alt+enter").unwrap();
+        assert!(alt_enter.matches(&press(KeyCode::Enter, KeyModifiers::ALT)));
+        assert!(!alt_enter.matches(&press(KeyCode::Enter, KeyModifiers::NONE)));
+        assert!(!alt_enter.matches(&press(
+            KeyCode::Enter,
+            KeyModifiers::ALT | KeyModifiers::SHIFT
+        )));
+        let ctrl_enter = Chord::parse("ctrl+enter").unwrap();
+        assert!(ctrl_enter.matches(&press(KeyCode::Enter, KeyModifiers::CONTROL)));
+        assert!(!ctrl_enter.matches(&press(
+            KeyCode::Enter,
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+    }
+
+    #[test]
+    fn configured_ctrl_shift_letter_matches_shifted_press() {
+        let config: Config = toml::from_str("[keys]\nhelp = \"ctrl+shift+x\"\n").unwrap();
+        assert!(config.keys.help.matches(&press(
+            KeyCode::Char('X'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+    }
+
     #[test]
     fn example_file_parses_to_defaults() {
         let config: Config = toml::from_str(include_str!("../ats-tui.example.toml")).unwrap();
