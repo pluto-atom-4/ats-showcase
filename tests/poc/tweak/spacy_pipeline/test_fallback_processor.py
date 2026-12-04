@@ -46,8 +46,9 @@ NEEDS = ExtractionOutcome.NEEDS_HUMAN_REVIEW
 
 
 @pytest.fixture(scope="session")
-def shared_nlp() -> Language:
+def shared_nlp(spacy_model: Language) -> Language:
     """Batch-shaped shared pipeline: entity_ruler with TECH patterns, as run_batch() builds it."""
+    # Do not add pipes to spacy_model: it is session-scoped and shared by every test.
     nlp = spacy.load("en_core_web_md")
     if "entity_ruler" not in nlp.pipe_names:
         nlp.add_pipe("entity_ruler", before="ner")

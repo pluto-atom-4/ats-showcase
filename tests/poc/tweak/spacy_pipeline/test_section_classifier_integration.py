@@ -41,16 +41,11 @@ def spacy_module():
 
 
 @pytest.fixture
-def nlp(spacy_module: Any) -> Any:
-    """Load spaCy model (skip if not available)."""
-    try:
-        nlp = spacy_module.load("en_core_web_md")
-        from src.poc.tweak.multi_line_paragraph import MarkdownSpanRuler
-
-        MarkdownSpanRuler(nlp)
-        return nlp
-    except OSError:
-        pytest.skip("en_core_web_md model not installed")
+def nlp(spacy_module: Any, spacy_model: Any) -> Any:
+    # Do not add pipes to spacy_model: it is session-scoped and shared by every test.
+    nlp = spacy_module.load("en_core_web_md")
+    MarkdownSpanRuler(nlp)
+    return nlp
 
 
 @pytest.fixture
