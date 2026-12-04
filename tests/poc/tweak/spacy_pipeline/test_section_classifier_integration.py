@@ -29,7 +29,7 @@ from src.poc.tweak.spacy_pipeline import SectionClassifierComponent, registry  #
 from src.poc.tweak.spacy_pipeline.heading_promoter import HeadingPromoter
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def spacy_module():
     """Import spacy (skip test if not available)."""
     try:
@@ -40,7 +40,7 @@ def spacy_module():
         pytest.skip("spaCy not installed")
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def nlp(spacy_module: Any, spacy_model: Any) -> Any:
     nlp = spacy_module.load("en_core_web_md")
     MarkdownSpanRuler(nlp)
