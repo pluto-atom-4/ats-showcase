@@ -10,14 +10,18 @@ use crate::app::{App, FloatingWindow, Focus, PANES};
 use crate::config::{Cell, Direction, LayoutSection, Node};
 
 const NARROW_WIDTH: u16 = 80;
+const NARROW_PANES: [(&str, u16); 3] = [("prompt", 40), ("response", 40), ("sessions", 20)];
 
 pub fn draw(frame: &mut Frame, app: &App) {
-    let areas = pane_areas(frame.area(), &app.layout);
+    let areas = pane_areas(frame.area(), &app.layout, &app.visible);
     for (index, pane) in PANES.iter().enumerate() {
+        let Some(rect) = areas.get(pane.id) else {
+            continue;
+        };
         let focused = app.focus == Focus(index);
         frame.render_widget(
             pane_body(app, pane.id).block(pane_block(pane.title, focused)),
-            areas[pane.id],
+            *rect,
         );
     }
     if let Some((window, _)) = &app.floating {
@@ -50,31 +54,45 @@ fn draw_floating(frame: &mut Frame, window: &FloatingWindow, area: Rect) {
 }
 
 /// An explicit `direction` always wins; without one, width below `NARROW_WIDTH` uses the narrow stack.
-pub fn pane_areas(area: Rect, layout: &LayoutSection) -> HashMap<&'static str, Rect> {
+pub fn pane_areas(
+    area: Rect,
+    layout: &LayoutSection,
+    visible: &[&'static str],
+) -> HashMap<&'static str, Rect> {
     let narrow = area.width < NARROW_WIDTH;
     if narrow && layout.direction.is_none() {
-        return narrow_stack(area);
+        return narrow_stack(area, visible);
     }
     let mut areas = HashMap::new();
     split_cells(
         area,
         layout.direction.unwrap_or(Direction::Horizontal),
         &layout.panes,
+        visible,
         &mut areas,
     );
     areas
 }
 
-fn narrow_stack(area: Rect) -> HashMap<&'static str, Rect> {
-    let rects = Layout::vertical([
-        Constraint::Percentage(40),
-        Constraint::Percentage(40),
-        Constraint::Percentage(20),
-    ])
-    .split(area);
-    ["prompt", "response", "sessions"]
+fn narrow_stack(area: Rect, visible: &[&'static str]) -> HashMap<&'static str, Rect> {
+    let panes: Vec<(&'static str, u16)> = NARROW_PANES
         .into_iter()
-        .zip(rects.iter().copied())
+        .filter(|(id, _)| visible.contains(id))
+        .collect();
+    let total: u16 = panes.iter().map(|(_, weight)| weight).sum();
+    let mut sizes: Vec<u16> = panes
+        .iter()
+        .map(|(_, weight)| weight * 100 / total)
+        .collect();
+    let used: u16 = sizes.iter().sum();
+    if let Some(last) = sizes.last_mut() {
+        *last += 100 - used;
+    }
+    let rects = Layout::vertical(sizes.into_iter().map(Constraint::Percentage)).split(area);
+    panes
+        .iter()
+        .zip(rects.iter())
+        .map(|((id, _), rect)| (*id, *rect))
         .collect()
 }
 
@@ -82,6 +100,7 @@ fn split_cells(
     area: Rect,
     direction: Direction,
     cells: &[Cell],
+    visible: &[&'static str],
     out: &mut HashMap<&'static str, Rect>,
 ) {
     let constraints = cells.iter().map(|cell| Constraint::Percentage(cell.size));
@@ -91,10 +110,13 @@ fn split_cells(
     };
     for (cell, rect) in cells.iter().zip(layout.split(area).iter()) {
         match &cell.node {
-            Node::Pane(id) => {
+            Node::Pane(id) if visible.contains(id) => {
                 out.insert(*id, *rect);
             }
-            Node::Group(children) => split_cells(*rect, Direction::Vertical, children, out),
+            Node::Pane(_) => {}
+            Node::Group(children) => {
+                split_cells(*rect, Direction::Vertical, children, visible, out);
+            }
         }
     }
 }
@@ -169,9 +191,28 @@ mod tests {
             .collect()
     }
 
+    const ALL_VISIBLE: [&str; 3] = ["prompt", "response", "sessions"];
+
+    fn two_pane_layout() -> LayoutSection {
+        use crate::config::Cell;
+        LayoutSection {
+            direction: None,
+            panes: vec![
+                Cell {
+                    size: 50,
+                    node: Node::Pane("prompt"),
+                },
+                Cell {
+                    size: 50,
+                    node: Node::Pane("response"),
+                },
+            ],
+        }
+    }
+
     fn default_areas(width: u16, height: u16) -> [Rect; 3] {
         let layout = LayoutSection::builtin();
-        let areas = pane_areas(Rect::new(0, 0, width, height), &layout);
+        let areas = pane_areas(Rect::new(0, 0, width, height), &layout, &ALL_VISIBLE);
         ["prompt", "response", "sessions"].map(|id| areas[id])
     }
 
@@ -211,7 +252,7 @@ panes = [
 
     #[test]
     fn pair_shape_at_wide_width_puts_sessions_left_and_pair_right() {
-        let areas = pane_areas(Rect::new(0, 0, 120, 30), &layout_from(PAIR));
+        let areas = pane_areas(Rect::new(0, 0, 120, 30), &layout_from(PAIR), &ALL_VISIBLE);
         assert_eq!(areas["sessions"], Rect::new(0, 0, 30, 30));
         let (response, prompt) = (areas["response"], areas["prompt"]);
         assert_eq!((response.x, response.width), (30, 90));
@@ -223,7 +264,7 @@ panes = [
     #[test]
     fn pair_shape_at_79_honors_direction_and_tiles_area() {
         let area = Rect::new(0, 0, 79, 30);
-        let areas = pane_areas(area, &layout_from(PAIR));
+        let areas = pane_areas(area, &layout_from(PAIR), &ALL_VISIBLE);
         let (sessions, response, prompt) = (areas["sessions"], areas["response"], areas["prompt"]);
         assert_eq!(sessions, Rect::new(0, 0, 20, 30));
         assert_eq!((response.x, response.width), (20, 59));
@@ -236,7 +277,7 @@ panes = [
 
     #[test]
     fn pair_shape_at_80_uses_configured_sizes() {
-        let areas = pane_areas(Rect::new(0, 0, 80, 30), &layout_from(PAIR));
+        let areas = pane_areas(Rect::new(0, 0, 80, 30), &layout_from(PAIR), &ALL_VISIBLE);
         assert_eq!(areas["sessions"], Rect::new(0, 0, 20, 30));
         assert_eq!(areas["response"].x, 20);
     }
@@ -246,6 +287,7 @@ panes = [
         let areas = pane_areas(
             Rect::new(0, 0, 120, 30),
             &layout_from(&with_direction("vertical")),
+            &ALL_VISIBLE,
         );
         assert_eq!(areas["prompt"], Rect::new(0, 0, 120, 15));
         assert_eq!(areas["response"], Rect::new(0, 15, 120, 9));
@@ -257,6 +299,7 @@ panes = [
         let areas = pane_areas(
             Rect::new(0, 0, 60, 30),
             &layout_from(&with_direction("horizontal")),
+            &ALL_VISIBLE,
         );
         assert_eq!(areas["prompt"], Rect::new(0, 0, 30, 30));
         assert_eq!(areas["response"], Rect::new(30, 0, 18, 30));
@@ -266,9 +309,9 @@ panes = [
     #[test]
     fn flat_without_direction_keeps_width_auto_switch() {
         let layout = layout_from(FLAT_50_30_20);
-        let narrow = pane_areas(Rect::new(0, 0, 79, 30), &layout);
+        let narrow = pane_areas(Rect::new(0, 0, 79, 30), &layout, &ALL_VISIBLE);
         assert_eq!(narrow["prompt"], Rect::new(0, 0, 79, 12));
-        let wide = pane_areas(Rect::new(0, 0, 80, 30), &layout);
+        let wide = pane_areas(Rect::new(0, 0, 80, 30), &layout, &ALL_VISIBLE);
         assert_eq!(wide["prompt"], Rect::new(0, 0, 40, 30));
         assert_eq!(wide["sessions"], Rect::new(64, 0, 16, 30));
     }
@@ -427,8 +470,7 @@ panes = [
         assert_eq!(floating_area(Rect::new(0, 0, 3, 40)).width, 2);
         assert_eq!(floating_area(Rect::new(0, 0, 0, 0)), Rect::new(0, 0, 0, 0));
         assert_eq!(floating_area(Rect::new(0, 0, 1, 1)), Rect::new(0, 0, 0, 0));
-        let huge = floating_area(Rect::new(u16::MAX, u16::MAX, u16::MAX, u16::MAX));
-        assert!(huge.width <= u16::MAX && huge.height <= u16::MAX);
+        let _ = floating_area(Rect::new(u16::MAX, u16::MAX, u16::MAX, u16::MAX));
     }
 
     fn area_row(buffer: &Buffer, area: Rect, y: u16) -> String {
@@ -478,5 +520,51 @@ panes = [
     fn floating_draw_on_tiny_terminal_does_not_panic() {
         let app = floating_app(&["x".to_string()]);
         let _ = render(&app, 3, 3);
+    }
+
+    #[test]
+    fn draw_does_not_panic_with_two_pane_layout() {
+        let app = App::default().with_layout(two_pane_layout());
+        let buffer = render(&app, 120, 30);
+        let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
+        assert!(all.contains("Prompt"), "{all}");
+        assert!(all.contains("Response"), "{all}");
+        assert!(!all.contains("Sessions"), "{all}");
+    }
+
+    #[test]
+    fn narrow_stack_returns_only_visible_panes() {
+        let area = Rect::new(0, 0, 60, 30);
+        let cases: [&[&'static str]; 4] = [
+            &["prompt"],
+            &["prompt", "sessions"],
+            &["response", "sessions"],
+            &ALL_VISIBLE,
+        ];
+        for visible in cases {
+            let areas = narrow_stack(area, visible);
+            assert_eq!(areas.len(), visible.len(), "{visible:?}");
+            let rects: Vec<Rect> = visible.iter().map(|id| areas[*id]).collect();
+            assert_eq!(rects[0].y, area.y, "{visible:?}");
+            for pair in rects.windows(2) {
+                assert_eq!(pair[0].bottom(), pair[1].y, "{visible:?}");
+            }
+            assert_eq!(rects.last().unwrap().bottom(), area.bottom(), "{visible:?}");
+            assert_eq!(
+                rects.iter().map(|rect| rect.height).sum::<u16>(),
+                area.height,
+                "{visible:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn wide_explicit_direction_layout_omits_hidden_pane_rect() {
+        let layout = layout_from(&with_direction("horizontal"));
+        let areas = pane_areas(Rect::new(0, 0, 120, 30), &layout, &["prompt", "response"]);
+        assert_eq!(areas.len(), 2);
+        assert!(!areas.contains_key("sessions"));
+        assert_eq!(areas["prompt"], Rect::new(0, 0, 60, 30));
+        assert_eq!(areas["response"], Rect::new(60, 0, 36, 30));
     }
 }
