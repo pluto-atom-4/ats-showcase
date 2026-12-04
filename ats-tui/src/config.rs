@@ -168,7 +168,7 @@ impl<'de> Deserialize<'de> for Chord {
 
 /// The `[keys]` table.
 #[derive(Debug, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct KeysConfig {
     pub help: Chord,
 }
@@ -185,7 +185,7 @@ const DEFAULT_LOG_FILE: &str = "ats-tui.log";
 
 /// The `[debug]` table.
 #[derive(Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct DebugConfig {
     pub log_keys: bool,
     pub log_path: Option<String>,
@@ -199,7 +199,7 @@ impl DebugConfig {
 }
 
 #[derive(Debug, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SuggestConfig {
     /// Unknown names fall back to nucleo in `matcher::build_matcher`, not here.
     pub matcher: String,
@@ -220,6 +220,7 @@ impl Config {
 }
 
 #[derive(Debug, Deserialize, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct TestSection {
     #[serde(default)]
     pub value: Option<String>,
@@ -284,7 +285,7 @@ impl<'de> Deserialize<'de> for LayoutSection {
     }
 }
 
-/// Validates in fixed order (shape, names, sizes, sums, direction); first error wins.
+/// Validates in fixed order (shape, unknown keys, names, sizes, sums, direction); first error wins.
 fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
     let table = raw.as_table().ok_or("layout must be a table")?;
     let entries = table
@@ -292,6 +293,7 @@ fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
         .and_then(Value::as_array)
         .ok_or(SHAPE_MSG)?;
     let nodes = shape(entries)?;
+    reject_unknown_layout_keys(table, &nodes)?;
     let mut seen: Vec<&'static str> = Vec::new();
     for leaf in leaf_tables(&nodes) {
         let name = pane_name(leaf)?;
@@ -316,6 +318,36 @@ fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
     }
     let direction = parse_direction(table, &panes)?;
     Ok(LayoutSection { direction, panes })
+}
+
+const LAYOUT_KEYS: [&str; 2] = ["panes", "direction"];
+const PANE_KEYS: [&str; 2] = ["name", "size"];
+const PAIR_KEYS: [&str; 2] = ["size", "panes"];
+
+fn reject_unknown_layout_keys(table: &Table, nodes: &[RawNode]) -> Result<(), String> {
+    reject_unknown_keys(table, &LAYOUT_KEYS, "layout")?;
+    for node in nodes {
+        match node {
+            RawNode::Single(pane) => reject_unknown_keys(pane, &PANE_KEYS, "layout pane")?,
+            RawNode::Pair(pair, kids) => {
+                reject_unknown_keys(pair, &PAIR_KEYS, "layout pair")?;
+                for kid in kids {
+                    reject_unknown_keys(kid, &PANE_KEYS, "layout pair pane")?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reject_unknown_keys(table: &Table, allowed: &[&str], place: &str) -> Result<(), String> {
+    match table.keys().find(|key| !allowed.contains(&key.as_str())) {
+        None => Ok(()),
+        Some(key) => Err(format!(
+            "unknown key `{key}` in {place}, allowed: {}",
+            allowed.join(", ")
+        )),
+    }
 }
 
 enum RawNode<'a> {
@@ -571,13 +603,94 @@ mod tests {
     }
 
     #[test]
-    fn load_unknown_keys_and_tables_are_ignored() {
-        let dir = TempDir::new("unknown");
-        let body = "top = 1\n[other]\nx = 2\n[test_section]\nvalue = \"v\"\nextra = true\n";
-        let path = dir.write("unknown.toml", body);
+    fn top_level_unknown_key_and_table_still_ignored() {
+        let dir = TempDir::new("toplevel");
+        let body = "top = 1\n[other]\nx = 2\n[test_section]\nvalue = \"v\"\n";
+        let path = dir.write("toplevel.toml", body);
         let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
         assert_eq!(config.test_section.value.as_deref(), Some("v"));
         assert_eq!(message, None);
+    }
+
+    fn assert_unknown_key_rejected(tag: &str, body: &str, section: &str, key: &str) {
+        let dir = TempDir::new(tag);
+        let file = format!("{tag}.toml");
+        let path = dir.write(&file, body);
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config, Config::default());
+        let message = message.expect("message for unknown key");
+        assert!(message.contains(&file), "{message}");
+        assert!(message.contains(section), "{message}");
+        assert!(message.contains(key), "{message}");
+    }
+
+    #[test]
+    fn test_section_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "testsection",
+            "[test_section]\nvalue = \"v\"\nextra = true\n",
+            "test_section",
+            "extra",
+        );
+    }
+
+    #[test]
+    fn suggest_matcher_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "suggestmatchr",
+            "[suggest]\nmatchr = \"x\"\n",
+            "suggest",
+            "matchr",
+        );
+    }
+
+    #[test]
+    fn keys_unknown_key_is_rejected() {
+        assert_unknown_key_rejected("keysfocus", "[keys]\nfocus = \"alt+f\"\n", "keys", "focus");
+    }
+
+    #[test]
+    fn debug_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "debugpathh",
+            "[debug]\nlog_pathh = \"x.log\"\n",
+            "debug",
+            "log_pathh",
+        );
+    }
+
+    const FLAT_PANES: &str = r#"{ name = "prompt", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#;
+
+    #[test]
+    fn layout_unknown_key_is_rejected() {
+        let dir = TempDir::new("layoutdirecton");
+        let body = format!("[layout]\ndirecton = \"horizontal\"\npanes = [{FLAT_PANES}]\n");
+        let path = dir.write("layoutdirecton.toml", &body);
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config, Config::default());
+        let message = message.expect("message for unknown layout key");
+        assert!(message.contains("layoutdirecton.toml"), "{message}");
+        assert!(message.contains("layout"), "{message}");
+        assert!(message.contains("directon"), "{message}");
+        assert!(message.contains("panes, direction"), "{message}");
+    }
+
+    #[test]
+    fn layout_pane_unknown_key_is_rejected() {
+        let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"prompt\", size = 30, sise = 1 }, { name = \"response\", size = 50 }, { name = \"sessions\", size = 20 }]\n";
+        assert_unknown_key_rejected("layoutpanesise", body, "layout pane", "sise");
+    }
+
+    #[test]
+    fn layout_pair_unknown_key_is_rejected() {
+        let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"sessions\", size = 25 }, { size = 75, dirn = 1, panes = [{ name = \"response\", size = 85 }, { name = \"prompt\", size = 15 }] }]\n";
+        assert_unknown_key_rejected("layoutpairdirn", body, "layout pair", "dirn");
+    }
+
+    #[test]
+    fn layout_pair_child_unknown_key_is_rejected() {
+        let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"sessions\", size = 25 }, { size = 75, panes = [{ name = \"response\", size = 85, extra = 1 }, { name = \"prompt\", size = 15 }] }]\n";
+        assert_unknown_key_rejected("layoutchildextra", body, "layout pair pane", "extra");
     }
 
     #[test]
