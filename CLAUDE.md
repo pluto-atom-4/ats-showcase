@@ -32,7 +32,6 @@ cp .env.example .env  # Set ANTHROPIC_API_KEY
 ```
 
 `uv sync` now installs the en_core_web_md spaCy model as a locked dependency, so no separate download step is needed locally.
-CI still runs its own download step until issue #1206 removes it.
 
 ---
 
