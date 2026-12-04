@@ -126,10 +126,10 @@ fn main() -> io::Result<()> {
     let quit = Arc::new(AtomicBool::new(false));
     spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
     let mut app = App {
-        layout,
         matcher,
         ..App::default()
     }
+    .with_layout(layout)
     .with_help_key(help_key)
     .with_key_log(key_log);
     app.push_startup(&startup);

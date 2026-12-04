@@ -1,6 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::config::{Chord, LayoutSection};
+use crate::config::{Cell, Chord, LayoutSection, Node};
 use crate::keylog::{KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
@@ -117,6 +117,7 @@ pub struct App {
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
     pub layout: LayoutSection,
+    pub visible: Vec<&'static str>,
     pub matcher: Box<dyn Matcher>,
     pub help_key: Chord,
     pub key_log: Box<dyn KeyLog>,
@@ -137,6 +138,7 @@ impl Default for App {
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
+            visible: PANES.iter().map(|pane| pane.id).collect(),
             help_key: Chord::DEFAULT_HELP,
             key_log: Box::new(NoKeyLog),
         }
@@ -144,6 +146,14 @@ impl Default for App {
 }
 
 impl App {
+    pub fn with_layout(mut self, layout: LayoutSection) -> Self {
+        let mut visible = Vec::new();
+        leaf_ids(&layout.panes, &mut visible);
+        self.visible = visible;
+        self.layout = layout;
+        self
+    }
+
     pub fn with_help_key(mut self, chord: Chord) -> Self {
         self.help_key = chord;
         self
@@ -176,7 +186,9 @@ impl App {
         match key.code {
             KeyCode::Char('q') if alt => self.should_quit = true,
             KeyCode::Char(c) if alt && c.is_ascii_digit() => {
-                if let Some(index) = focus_for_digit(c, PANES) {
+                if let Some(index) = focus_for_digit(c, PANES)
+                    .filter(|&index| self.visible.contains(&PANES[index].id))
+                {
                     self.focus = Focus(index);
                 }
             }
@@ -194,6 +206,16 @@ impl App {
                 self.refresh_suggestions();
             }
             _ => {}
+        }
+    }
+
+    /// Hides a pane; focus moves to Prompt if it was on that pane.
+    // Tests-only until #1166 wires hiding from config; the bin build would warn dead_code.
+    #[allow(dead_code)]
+    pub fn hide_pane(&mut self, id: &'static str) {
+        self.visible.retain(|visible| *visible != id);
+        if PANES.get(self.focus.0).is_some_and(|pane| pane.id == id) {
+            self.focus = PROMPT_FOCUS;
         }
     }
 
@@ -301,6 +323,15 @@ impl App {
             self.busy = true;
         }
         self.pending = Some(command);
+    }
+}
+
+fn leaf_ids(cells: &[Cell], out: &mut Vec<&'static str>) {
+    for cell in cells {
+        match &cell.node {
+            Node::Pane(id) => out.push(id),
+            Node::Group(children) => leaf_ids(children, out),
+        }
     }
 }
 
@@ -990,5 +1021,65 @@ mod tests {
         assert_eq!(app.focus, Focus(2));
         app.handle_key(alt('q'));
         assert!(app.should_quit);
+    }
+
+    fn two_pane_layout() -> crate::config::LayoutSection {
+        use crate::config::{Cell, Node};
+        crate::config::LayoutSection {
+            direction: None,
+            panes: vec![
+                Cell {
+                    size: 50,
+                    node: Node::Pane("prompt"),
+                },
+                Cell {
+                    size: 50,
+                    node: Node::Pane("response"),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn default_app_has_all_panes_visible() {
+        let app = App::default();
+        assert_eq!(app.visible, vec!["prompt", "response", "sessions"]);
+    }
+
+    #[test]
+    fn with_layout_restricts_visible_to_layout_panes() {
+        let app = App::default().with_layout(two_pane_layout());
+        assert_eq!(app.visible, vec!["prompt", "response"]);
+    }
+
+    #[test]
+    fn alt_digit_for_hidden_pane_does_nothing() {
+        let mut app = App::default().with_layout(two_pane_layout());
+        app.handle_key(alt('3'));
+        assert_eq!(app.focus, Focus(0));
+        app.handle_key(alt('2'));
+        assert_eq!(app.focus, Focus(1));
+    }
+
+    #[test]
+    fn hide_pane_moves_focus_from_hidden_pane_to_prompt() {
+        let mut app = App {
+            focus: Focus(2),
+            ..App::default()
+        };
+        app.hide_pane("sessions");
+        assert_eq!(app.focus, Focus(0));
+        assert_eq!(app.visible, vec!["prompt", "response"]);
+    }
+
+    #[test]
+    fn hide_pane_on_other_pane_does_not_move_focus() {
+        let mut app = App {
+            focus: Focus(1),
+            ..App::default()
+        };
+        app.hide_pane("sessions");
+        assert_eq!(app.focus, Focus(1));
+        assert_eq!(app.visible, vec!["prompt", "response"]);
     }
 }
