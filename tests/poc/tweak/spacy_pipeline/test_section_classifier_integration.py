@@ -42,7 +42,13 @@ def spacy_module():
 
 @pytest.fixture
 def nlp(spacy_module: Any, spacy_model: Any) -> Any:
-    # Do not add pipes to spacy_model: it is session-scoped and shared by every test.
+    nlp = spacy_module.load("en_core_web_md")
+    MarkdownSpanRuler(nlp)
+    return nlp
+
+
+@pytest.fixture
+def fresh_nlp(spacy_module: Any, spacy_model: Any) -> Any:
     nlp = spacy_module.load("en_core_web_md")
     MarkdownSpanRuler(nlp)
     return nlp
@@ -143,15 +149,15 @@ class TestSectionClassifierFactoryRegistration:
         classifier = nlp.create_pipe("section_classifier")
         assert isinstance(classifier, SectionClassifierComponent)
 
-    def test_component_can_be_added_to_pipeline(self, nlp) -> None:
+    def test_component_can_be_added_to_pipeline(self, fresh_nlp) -> None:
         """Verify component can be added to pipeline."""
-        nlp.add_pipe("section_classifier", last=True)
-        assert "section_classifier" in nlp.pipe_names
+        fresh_nlp.add_pipe("section_classifier", last=True)
+        assert "section_classifier" in fresh_nlp.pipe_names
 
-    def test_component_appears_in_pipeline_names(self, nlp) -> None:
+    def test_component_appears_in_pipeline_names(self, fresh_nlp) -> None:
         """Verify component appears in nlp.pipe_names after addition."""
-        nlp.add_pipe("section_classifier", last=True)
-        assert nlp.pipe_names[-1] == "section_classifier"
+        fresh_nlp.add_pipe("section_classifier", last=True)
+        assert fresh_nlp.pipe_names[-1] == "section_classifier"
 
 
 class TestSectionClassifierComponentProperties:
@@ -298,11 +304,11 @@ class TestSectionClassifierWithFixtures:
 class TestSectionClassifierPipelineIntegration:
     """Test component in full spaCy pipeline."""
 
-    def test_component_works_in_pipeline_chain(self, nlp) -> None:
+    def test_component_works_in_pipeline_chain(self, fresh_nlp) -> None:
         """Verify component can be chained in pipeline."""
-        nlp.add_pipe("section_classifier", last=True)
+        fresh_nlp.add_pipe("section_classifier", last=True)
 
-        doc = nlp("Test document")
+        doc = fresh_nlp("Test document")
         section = MarkdownSection(
             title="Skills",
             content="Python, Java",
@@ -315,10 +321,10 @@ class TestSectionClassifierPipelineIntegration:
         )
         doc._.sections = [section]
 
-        doc = nlp("Test document")
+        doc = fresh_nlp("Test document")
         doc._.sections = [section]
 
-        classifier = nlp.get_pipe("section_classifier")
+        classifier = fresh_nlp.get_pipe("section_classifier")
         doc = classifier(doc)
 
         assert len(doc._.classified_sections) > 0
