@@ -64,9 +64,9 @@ impl Chord {
         })
     }
 
-    /// Exact modifier and key match against one key press.
+    /// Matches one press; letters ignore case and SHIFT, BackTab counts as Tab+SHIFT, other modifiers exact.
     pub fn matches(&self, key: &KeyEvent) -> bool {
-        key.code == self.code && key.modifiers == self.modifiers
+        normalize(key.code, key.modifiers) == normalize(self.code, self.modifiers)
     }
 
     /// Title-case display such as `Alt+h`; round-trips through `parse`.
@@ -120,6 +120,18 @@ fn parse_key(token: &str, text: &str) -> Result<KeyCode, String> {
                 _ => Err(format!("unknown key `{token}`")),
             }
         }
+    }
+}
+
+// crossterm reports shifted letters as uppercase Char and Shift+Tab as BackTab.
+fn normalize(code: KeyCode, modifiers: KeyModifiers) -> (KeyCode, KeyModifiers) {
+    match code {
+        KeyCode::Char(c) if c.is_ascii_alphabetic() => (
+            KeyCode::Char(c.to_ascii_lowercase()),
+            modifiers.difference(KeyModifiers::SHIFT),
+        ),
+        KeyCode::BackTab => (KeyCode::Tab, modifiers | KeyModifiers::SHIFT),
+        _ => (code, modifiers),
     }
 }
 
