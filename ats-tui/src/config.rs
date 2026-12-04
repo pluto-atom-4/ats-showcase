@@ -42,6 +42,13 @@ impl Chord {
         code: KeyCode::Char('h'),
     };
 
+    const fn alt_digit(digit: char) -> Chord {
+        Chord {
+            modifiers: KeyModifiers::ALT,
+            code: KeyCode::Char(digit),
+        }
+    }
+
     /// Parses `mod+...+key` case-insensitively; reserved chords are rejected at deserialize time.
     pub fn parse(text: &str) -> Result<Chord, String> {
         let text = text.trim();
@@ -156,14 +163,41 @@ impl<'de> Deserialize<'de> for Chord {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         let chord = Chord::parse(&text).map_err(<D::Error as de::Error>::custom)?;
-        match chord.reserved_for() {
-            Some(binding) => Err(<D::Error as de::Error>::custom(format!(
-                "{} is reserved for {binding}",
-                chord.label()
-            ))),
-            None => Ok(chord),
-        }
+        reject_reserved(chord)
     }
+}
+
+fn reject_reserved<E: de::Error>(chord: Chord) -> Result<Chord, E> {
+    match chord.reserved_for() {
+        Some(binding) => Err(E::custom(format!(
+            "{} is reserved for {binding}",
+            chord.label()
+        ))),
+        None => Ok(chord),
+    }
+}
+
+/// A pane focus chord: its own `Alt+digit` default, or any chord that is not reserved.
+fn focus_chord<'de, D: Deserializer<'de>>(deserializer: D, digit: char) -> Result<Chord, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let chord = Chord::parse(&text).map_err(<D::Error as de::Error>::custom)?;
+    if chord == Chord::alt_digit(digit) {
+        return Ok(chord);
+    }
+    reject_reserved(chord)
+}
+
+// serde's `deserialize_with` takes no extra arguments, so each focus field needs its own wrapper.
+fn focus_prompt_chord<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Chord, D::Error> {
+    focus_chord(deserializer, '1')
+}
+
+fn focus_response_chord<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Chord, D::Error> {
+    focus_chord(deserializer, '2')
+}
+
+fn focus_sessions_chord<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Chord, D::Error> {
+    focus_chord(deserializer, '3')
 }
 
 /// The `[keys]` table.
@@ -171,14 +205,42 @@ impl<'de> Deserialize<'de> for Chord {
 #[serde(default, deny_unknown_fields)]
 pub struct KeysConfig {
     pub help: Chord,
+    #[serde(deserialize_with = "focus_prompt_chord")]
+    pub focus_prompt: Chord,
+    #[serde(deserialize_with = "focus_response_chord")]
+    pub focus_response: Chord,
+    #[serde(deserialize_with = "focus_sessions_chord")]
+    pub focus_sessions: Chord,
 }
 
 impl Default for KeysConfig {
     fn default() -> Self {
         Self {
             help: Chord::DEFAULT_HELP,
+            focus_prompt: Chord::alt_digit('1'),
+            focus_response: Chord::alt_digit('2'),
+            focus_sessions: Chord::alt_digit('3'),
         }
     }
+}
+
+/// Rejects two keys sharing one chord; the error names both keys and sets `key` to the later one.
+fn check_key_clashes(keys: &KeysConfig) -> Result<(), (&'static str, String)> {
+    let bindings = [
+        ("keys.help", keys.help),
+        ("keys.focus_prompt", keys.focus_prompt),
+        ("keys.focus_response", keys.focus_response),
+        ("keys.focus_sessions", keys.focus_sessions),
+    ];
+    for (i, (name, chord)) in bindings.iter().enumerate() {
+        if let Some((other, _)) = bindings[..i].iter().find(|(_, other)| other == chord) {
+            return Err((
+                name,
+                format!("{other} and {name} are both bound to {}", chord.label()),
+            ));
+        }
+    }
+    Ok(())
 }
 
 const DEFAULT_LOG_FILE: &str = "ats-tui.log";
@@ -507,11 +569,18 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
         path: path.to_path_buf(),
         source: Box::new(source),
     })?;
-    serde_path_to_error::deserialize(de).map_err(|err| ConfigError::Field {
+    let config: Config =
+        serde_path_to_error::deserialize(de).map_err(|err| ConfigError::Field {
+            path: path.to_path_buf(),
+            key: err.path().to_string(),
+            source: Box::new(err.into_inner()),
+        })?;
+    check_key_clashes(&config.keys).map_err(|(key, message)| ConfigError::Field {
         path: path.to_path_buf(),
-        key: err.path().to_string(),
-        source: Box::new(err.into_inner()),
-    })
+        key: key.to_owned(),
+        source: Box::new(<toml::de::Error as de::Error>::custom(message)),
+    })?;
+    Ok(config)
 }
 
 /// Loads the explicit path or the default; bad input yields defaults plus a message.
@@ -1164,6 +1233,79 @@ mod tests {
         assert_eq!(config.keys.help.code, KeyCode::Enter);
         let config: Config = toml::from_str("[keys]\nhelp = \"alt+enter\"\n").unwrap();
         assert_eq!(config.keys.help.code, KeyCode::Enter);
+    }
+
+    fn focus_key_body(key: &str, chord: &str) -> String {
+        format!("[keys]\n{key} = \"{chord}\"\n")
+    }
+
+    #[test]
+    fn focus_keys_default_to_alt_digits_and_accept_custom_chords() {
+        assert_eq!(
+            KeysConfig::default().focus_prompt,
+            Chord::parse("alt+1").unwrap()
+        );
+        assert_eq!(
+            KeysConfig::default().focus_response,
+            Chord::parse("alt+2").unwrap()
+        );
+        assert_eq!(
+            KeysConfig::default().focus_sessions,
+            Chord::parse("alt+3").unwrap()
+        );
+        let config: Config = toml::from_str(&focus_key_body("focus_response", "alt+r")).unwrap();
+        assert_eq!(config.keys.focus_response, Chord::parse("alt+r").unwrap());
+        assert_eq!(config.keys.focus_prompt, Chord::parse("alt+1").unwrap());
+        let config: Config = toml::from_str(&focus_key_body("focus_response", "alt+2")).unwrap();
+        assert_eq!(config.keys.focus_response, Chord::parse("alt+2").unwrap());
+    }
+
+    #[test]
+    fn focus_key_with_another_panes_alt_digit_is_rejected() {
+        for (key, chord) in [
+            ("focus_response", "alt+1"),
+            ("focus_sessions", "alt+2"),
+            ("focus_prompt", "alt+3"),
+        ] {
+            let message = keys_message(key, &focus_key_body(key, chord));
+            assert!(message.contains(&format!("keys.{key}")), "{message}");
+            assert!(message.contains("reserved for pane focus"), "{message}");
+        }
+    }
+
+    #[test]
+    fn focus_key_with_unused_alt_digit_is_rejected_as_reserved() {
+        let message = keys_message("focus_prompt", &focus_key_body("focus_prompt", "alt+4"));
+        assert!(message.contains("keys.focus_prompt"), "{message}");
+        assert!(message.contains("reserved for pane focus"), "{message}");
+        assert!(!message.contains("another pane"), "{message}");
+    }
+
+    #[test]
+    fn duplicate_focus_chords_name_both_keys() {
+        let body = "[keys]\nfocus_prompt = \"alt+r\"\nfocus_response = \"alt+r\"\n";
+        let message = keys_message("dupfocus", body);
+        assert!(message.contains("keys.focus_prompt"), "{message}");
+        assert!(message.contains("keys.focus_response"), "{message}");
+    }
+
+    #[test]
+    fn focus_chord_equal_to_help_is_rejected_naming_both_keys() {
+        let body = "[keys]\nhelp = \"alt+r\"\nfocus_sessions = \"alt+r\"\n";
+        let message = keys_message("helpfocus", body);
+        assert!(message.contains("keys.help"), "{message}");
+        assert!(message.contains("keys.focus_sessions"), "{message}");
+    }
+
+    #[test]
+    fn hidden_pane_focus_chord_still_counts_in_clash_check() {
+        let body = format!(
+            "{}[keys]\nfocus_sessions = \"alt+r\"\nfocus_response = \"alt+r\"\n",
+            section(Some("horizontal"), TWO_PANE)
+        );
+        let message = keys_message("hiddenclash", &body);
+        assert!(message.contains("keys.focus_sessions"), "{message}");
+        assert!(message.contains("keys.focus_response"), "{message}");
     }
 
     #[test]

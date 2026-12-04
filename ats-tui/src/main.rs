@@ -118,7 +118,6 @@ fn main() -> io::Result<()> {
     startup.extend(matcher_message);
     let help_key = config.keys.help;
     let key_log = keylog::for_config(&config.debug, &repo_root());
-    let layout = config.into_layout();
     install_panic_hook();
     let runtime = Runtime::new()?;
     // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task.
@@ -129,7 +128,8 @@ fn main() -> io::Result<()> {
         matcher,
         ..App::default()
     }
-    .with_layout(layout)
+    .with_focus_keys(&config.keys)
+    .with_layout(config.into_layout())
     .with_help_key(help_key)
     .with_key_log(key_log);
     app.push_startup(&startup);

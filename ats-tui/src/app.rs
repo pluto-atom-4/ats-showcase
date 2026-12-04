@@ -1,6 +1,6 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::config::{Cell, Chord, LayoutSection, Node};
+use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::keylog::{KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
@@ -68,16 +68,20 @@ pub struct Focus(pub usize);
 
 const PROMPT_FOCUS: Focus = Focus(0);
 
-// Digits map by `PANES` list order; layouts never reorder `PANES`, so keys stay tied to pane name.
-pub fn focus_for_digit(c: char, panes: &[PaneDef]) -> Option<usize> {
-    match c.to_digit(10)? as usize {
-        0 => None,
-        n if n > panes.len() => None,
-        n => Some(n - 1),
-    }
+fn focus_table(keys: &KeysConfig) -> Vec<(Chord, Focus)> {
+    vec![
+        (keys.focus_prompt, PROMPT_FOCUS),
+        (keys.focus_response, Focus(1)),
+        (keys.focus_sessions, Focus(2)),
+    ]
 }
 
-fn help_text(help_key: &Chord) -> String {
+fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
+    let focus = focus_keys
+        .iter()
+        .map(|(chord, _)| chord.label())
+        .collect::<Vec<_>>()
+        .join("/");
     format!(
         "Commands:\n\
 stats\n\
@@ -85,7 +89,7 @@ query <keyword> [min_score]\n\
 Keys:\n\
 Enter submit (prompt focused)\n\
 Tab accept suggestion (list open)\n\
-Alt+1/2/3 focus prompt/response/sessions\n\
+{focus} focus prompt/response/sessions\n\
 {} this help\n\
 Alt+q quit\n\
 Ctrl+C quit\n\
@@ -120,6 +124,7 @@ pub struct App {
     pub visible: Vec<&'static str>,
     pub matcher: Box<dyn Matcher>,
     pub help_key: Chord,
+    pub focus_keys: Vec<(Chord, Focus)>,
     pub key_log: Box<dyn KeyLog>,
 }
 
@@ -140,6 +145,7 @@ impl Default for App {
             layout: LayoutSection::builtin(),
             visible: PANES.iter().map(|pane| pane.id).collect(),
             help_key: Chord::DEFAULT_HELP,
+            focus_keys: focus_table(&KeysConfig::default()),
             key_log: Box::new(NoKeyLog),
         }
     }
@@ -156,6 +162,11 @@ impl App {
 
     pub fn with_help_key(mut self, chord: Chord) -> Self {
         self.help_key = chord;
+        self
+    }
+
+    pub fn with_focus_keys(mut self, keys: &KeysConfig) -> Self {
+        self.focus_keys = focus_table(keys);
         self
     }
 
@@ -179,19 +190,23 @@ impl App {
             return;
         }
         if self.help_key.matches(&key) {
-            self.open_floating("Help", &help_text(&self.help_key));
+            self.open_floating("Help", &help_text(&self.help_key, &self.focus_keys));
+            return;
+        }
+        // Consumed even when the pane is hidden, so a Shift+letter chord does not also type.
+        if let Some(&(_, focus)) = self
+            .focus_keys
+            .iter()
+            .find(|(chord, _)| chord.matches(&key))
+        {
+            if self.visible.contains(&PANES[focus.0].id) {
+                self.focus = focus;
+            }
             return;
         }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Char('q') if alt => self.should_quit = true,
-            KeyCode::Char(c) if alt && c.is_ascii_digit() => {
-                if let Some(index) = focus_for_digit(c, PANES)
-                    .filter(|&index| self.visible.contains(&PANES[index].id))
-                {
-                    self.focus = Focus(index);
-                }
-            }
             KeyCode::Enter if self.focus == PROMPT_FOCUS && !self.busy => self.submit(),
             KeyCode::Tab if self.suggestions.is_some() => self.accept_suggestion(),
             KeyCode::Esc if self.suggestions.is_some() => self.suggestions = None,
@@ -387,31 +402,46 @@ mod tests {
         assert_eq!(app.focus, Focus(1));
     }
 
+    fn app_with_keys(body: &str) -> App {
+        let keys: KeysConfig = toml::from_str::<crate::config::Config>(body)
+            .expect("valid keys")
+            .keys;
+        App::default().with_focus_keys(&keys)
+    }
+
     #[test]
-    fn focus_for_digit_maps_list_index_for_four_panes() {
-        const FOUR: &[PaneDef] = &[
-            PaneDef {
-                id: "prompt",
-                title: "Prompt",
-            },
-            PaneDef {
-                id: "response",
-                title: "Response",
-            },
-            PaneDef {
-                id: "sessions",
-                title: "Sessions",
-            },
-            PaneDef {
-                id: "notes",
-                title: "Notes",
-            },
-        ];
-        assert_eq!(focus_for_digit('1', FOUR), Some(0));
-        assert_eq!(focus_for_digit('4', FOUR), Some(3));
-        assert_eq!(focus_for_digit('5', FOUR), None);
-        assert_eq!(focus_for_digit('0', FOUR), None);
-        assert_eq!(focus_for_digit('x', FOUR), None);
+    fn configured_focus_chord_replaces_its_alt_digit_default() {
+        let mut app = app_with_keys("[keys]\nfocus_response = \"alt+r\"\n");
+        app.handle_key(alt('r'));
+        assert_eq!(app.focus, Focus(1));
+        app.handle_key(alt('1'));
+        app.handle_key(alt('2'));
+        assert_eq!(app.focus, Focus(0));
+        app.handle_key(alt('3'));
+        assert_eq!(app.focus, Focus(2));
+    }
+
+    #[test]
+    fn hidden_pane_focus_chord_is_ignored_without_typing() {
+        let mut app = App::default().with_layout(two_pane_layout());
+        app.focus_keys = focus_table(&KeysConfig {
+            focus_sessions: Chord::parse("shift+s").unwrap(),
+            ..KeysConfig::default()
+        });
+        app.handle_key(KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT));
+        assert_eq!(app.focus, Focus(0));
+        assert_eq!(app.prompt, "");
+    }
+
+    #[test]
+    fn help_text_lists_configured_focus_chords() {
+        let mut app = app_with_keys("[keys]\nfocus_response = \"alt+r\"\n");
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert!(window
+            .lines
+            .join("\n")
+            .contains("Alt+1/Alt+r/Alt+3 focus prompt/response/sessions"));
     }
 
     #[test]
