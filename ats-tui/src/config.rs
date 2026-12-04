@@ -253,7 +253,8 @@ pub enum Node {
 
 const PANE_NAMES: [&str; 3] = ["prompt", "response", "sessions"];
 const SHAPE_MSG: &str =
-    "layout panes must be 3 entries in a row, or 2 entries: one pane and one pair";
+    "layout panes must be 3 entries in a row, 2 entries `response` then `prompt`, \
+    or 2 entries: one pane and one pair";
 const DIRECTION_MSG: &str = "direction must be \"horizontal\" or \"vertical\"";
 
 impl LayoutSection {
@@ -363,6 +364,10 @@ fn shape(entries: &[Value]) -> Result<Vec<RawNode<'_>>, String> {
     let pairs = tables.iter().filter(|t| t.contains_key("panes")).count();
     match (tables.len(), pairs) {
         (3, 0) => Ok(tables.into_iter().map(RawNode::Single).collect()),
+        (2, 0) => {
+            check_flat_two(&tables)?;
+            Ok(tables.into_iter().map(RawNode::Single).collect())
+        }
         (2, 1) => tables
             .into_iter()
             .map(|table| match table.get("panes") {
@@ -372,6 +377,20 @@ fn shape(entries: &[Value]) -> Result<Vec<RawNode<'_>>, String> {
             .collect(),
         _ => Err(SHAPE_MSG.to_owned()),
     }
+}
+
+fn check_flat_two(tables: &[&Table]) -> Result<(), String> {
+    let names: Vec<Option<&str>> = tables
+        .iter()
+        .map(|table| table.get("name").and_then(Value::as_str))
+        .collect();
+    if !names.contains(&Some("prompt")) {
+        return Err("layout must include the `prompt` pane".to_owned());
+    }
+    if names != [Some("response"), Some("prompt")] {
+        return Err("2-pane layout must be `response` then `prompt`".to_owned());
+    }
+    Ok(())
 }
 
 fn pair_children(value: &Value) -> Result<[&Table; 2], String> {
@@ -895,12 +914,25 @@ mod tests {
                 Some("direction must be"),
             ),
             (
-                "two leaves only",
+                "flat two response then prompt",
+                section(Some("horizontal"), TWO_PANE),
+                None,
+            ),
+            (
+                "flat two prompt then response",
                 section(
                     Some("horizontal"),
                     r#"{ name = "prompt", size = 50 }, { name = "response", size = 50 }"#,
                 ),
-                Some("layout panes must be"),
+                Some("2-pane layout must be `response` then `prompt`"),
+            ),
+            (
+                "flat two without prompt",
+                section(
+                    Some("horizontal"),
+                    r#"{ name = "response", size = 50 }, { name = "sessions", size = 50 }"#,
+                ),
+                Some("layout must include the `prompt` pane"),
             ),
             (
                 "pair inside pair",
@@ -928,6 +960,76 @@ mod tests {
                 (result, expected) => panic!("{label}: expected {expected:?}, got {result:?}"),
             }
         }
+    }
+
+    fn parse_section(body: &str) -> Result<LayoutSection, String> {
+        toml::from_str::<Config>(body)
+            .map(|config| config.layout.expect("layout section"))
+            .map_err(|err| err.to_string())
+    }
+
+    const TWO_PANE: &str = r#"{ name = "response", size = 60 }, { name = "prompt", size = 40 }"#;
+
+    #[test]
+    fn flat_two_pane_response_then_prompt_parses() {
+        let layout = parse_section(&section(Some("horizontal"), TWO_PANE)).unwrap();
+        assert_eq!(layout.direction, Some(Direction::Horizontal));
+        assert_eq!(
+            layout.panes,
+            vec![
+                Cell {
+                    size: 60,
+                    node: Node::Pane("response"),
+                },
+                Cell {
+                    size: 40,
+                    node: Node::Pane("prompt"),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn flat_two_pane_prompt_then_response_is_rejected() {
+        let panes = r#"{ name = "prompt", size = 40 }, { name = "response", size = 60 }"#;
+        let err = parse_section(&section(Some("horizontal"), panes)).unwrap_err();
+        assert!(
+            err.contains("2-pane layout must be `response` then `prompt`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn flat_two_pane_without_prompt_is_rejected() {
+        let panes = r#"{ name = "response", size = 60 }, { name = "sessions", size = 40 }"#;
+        let err = parse_section(&section(Some("horizontal"), panes)).unwrap_err();
+        assert!(
+            err.contains("layout must include the `prompt` pane"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn flat_two_pane_sessions_then_prompt_is_rejected() {
+        let panes = r#"{ name = "sessions", size = 60 }, { name = "prompt", size = 40 }"#;
+        let err = parse_section(&section(Some("horizontal"), panes)).unwrap_err();
+        assert!(
+            err.contains("2-pane layout must be `response` then `prompt`"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn flat_two_pane_sizes_must_sum_to_100() {
+        let panes = r#"{ name = "response", size = 60 }, { name = "prompt", size = 30 }"#;
+        let err = parse_section(&section(Some("horizontal"), panes)).unwrap_err();
+        assert!(err.contains("root sizes sum to 90"), "{err}");
+    }
+
+    #[test]
+    fn flat_two_pane_unknown_key_is_rejected() {
+        let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"response\", size = 60, sise = 1 }, { name = \"prompt\", size = 40 }]\n";
+        assert_unknown_key_rejected("layoutflatsise", body, "layout pane", "sise");
     }
 
     #[test]
