@@ -184,14 +184,6 @@ fn focus_chord<'de, D: Deserializer<'de>>(deserializer: D, digit: char) -> Resul
     if chord == Chord::alt_digit(digit) {
         return Ok(chord);
     }
-    if chord.modifiers == KeyModifiers::ALT
-        && matches!(chord.code, KeyCode::Char(c) if c.is_ascii_digit())
-    {
-        return Err(<D::Error as de::Error>::custom(format!(
-            "{} is the default focus key of another pane",
-            chord.label()
-        )));
-    }
     reject_reserved(chord)
 }
 
@@ -1277,8 +1269,16 @@ mod tests {
         ] {
             let message = keys_message(key, &focus_key_body(key, chord));
             assert!(message.contains(&format!("keys.{key}")), "{message}");
-            assert!(message.contains("another pane"), "{message}");
+            assert!(message.contains("reserved for pane focus"), "{message}");
         }
+    }
+
+    #[test]
+    fn focus_key_with_unused_alt_digit_is_rejected_as_reserved() {
+        let message = keys_message("focus_prompt", &focus_key_body("focus_prompt", "alt+4"));
+        assert!(message.contains("keys.focus_prompt"), "{message}");
+        assert!(message.contains("reserved for pane focus"), "{message}");
+        assert!(!message.contains("another pane"), "{message}");
     }
 
     #[test]
