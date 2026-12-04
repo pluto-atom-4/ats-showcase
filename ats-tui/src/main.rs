@@ -115,6 +115,7 @@ fn main() -> io::Result<()> {
     });
     let (matcher, matcher_message) = matcher::build_matcher(&config.suggest.matcher);
     startup.extend(matcher_message);
+    let help_key = config.keys.help;
     let layout = config.into_layout();
     install_panic_hook();
     let runtime = Runtime::new()?;
@@ -126,7 +127,8 @@ fn main() -> io::Result<()> {
         layout,
         matcher,
         ..App::default()
-    };
+    }
+    .with_help_key(help_key);
     app.push_startup(&startup);
     let client = start_server(&runtime, &mut app).map(Arc::new);
     let mut calls = Calls::new();

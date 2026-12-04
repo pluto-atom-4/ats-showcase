@@ -1,21 +1,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::config::LayoutSection;
+use crate::config::{Chord, LayoutSection};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
 const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
-const HELP_TEXT: &str = "Commands:\n\
-stats\n\
-query <keyword> [min_score]\n\
-Keys:\n\
-Enter submit (prompt focused)\n\
-Tab accept suggestion (list open)\n\
-Alt+1/2/3 focus prompt/response/sessions\n\
-Alt+h this help\n\
-Alt+q quit\n\
-Ctrl+C quit\n\
-Help window: Esc close, Up/Down/PageUp/PageDown scroll";
 const WAITING_HINT: &str = "[waiting...]";
 const FLOATING_PAGE: i16 = 10;
 
@@ -87,6 +76,23 @@ pub fn focus_for_digit(c: char, panes: &[PaneDef]) -> Option<usize> {
     }
 }
 
+fn help_text(help_key: &Chord) -> String {
+    format!(
+        "Commands:\n\
+stats\n\
+query <keyword> [min_score]\n\
+Keys:\n\
+Enter submit (prompt focused)\n\
+Tab accept suggestion (list open)\n\
+Alt+1/2/3 focus prompt/response/sessions\n\
+{} this help\n\
+Alt+q quit\n\
+Ctrl+C quit\n\
+Help window: Esc close, Up/Down/PageUp/PageDown scroll",
+        help_key.label()
+    )
+}
+
 pub struct Suggestions {
     pub matches: Vec<suggest::RankedMatch>,
     pub selected: usize,
@@ -111,6 +117,7 @@ pub struct App {
     pub floating: Option<(FloatingWindow, Focus)>,
     pub layout: LayoutSection,
     pub matcher: Box<dyn Matcher>,
+    pub help_key: Chord,
 }
 
 impl Default for App {
@@ -128,11 +135,17 @@ impl Default for App {
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
+            help_key: Chord::DEFAULT_HELP,
         }
     }
 }
 
 impl App {
+    pub fn with_help_key(mut self, chord: Chord) -> Self {
+        self.help_key = chord;
+        self
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) {
         if key.kind != KeyEventKind::Press {
             return;
@@ -146,10 +159,13 @@ impl App {
             self.handle_floating_key(key.code);
             return;
         }
+        if self.help_key.matches(&key) {
+            self.open_floating("Help", &help_text(&self.help_key));
+            return;
+        }
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         match key.code {
             KeyCode::Char('q') if alt => self.should_quit = true,
-            KeyCode::Char('h') if alt => self.open_floating("Help", HELP_TEXT),
             KeyCode::Char(c) if alt && c.is_ascii_digit() => {
                 if let Some(index) = focus_for_digit(c, PANES) {
                     self.focus = Focus(index);
@@ -898,5 +914,72 @@ mod tests {
         app.handle_key(press(KeyCode::Esc));
         assert!(app.floating.is_none());
         assert_eq!(app.focus, Focus(1));
+    }
+
+    fn app_with_help(text: &str) -> App {
+        App::default().with_help_key(Chord::parse(text).expect("valid chord"))
+    }
+
+    #[test]
+    fn default_help_chord_opens_help_with_its_label() {
+        let mut app = app_with_help("alt+h");
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert!(window.lines.join("\n").contains("Alt+h this help"));
+    }
+
+    #[test]
+    fn rebound_help_chord_opens_help() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(ctrl('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert_eq!(window.title, "Help");
+    }
+
+    #[test]
+    fn old_help_chord_does_nothing_once_rebound() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(alt('h'));
+        assert!(app.floating.is_none());
+        assert_eq!(app.prompt, "");
+    }
+
+    #[test]
+    fn help_window_shows_active_chord_only() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(ctrl('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        let text = window.lines.join("\n");
+        assert!(text.contains("Ctrl+h this help"));
+        assert!(!text.contains("Alt+h"));
+    }
+
+    #[test]
+    fn rebound_alt_enter_opens_help_without_submitting() {
+        let mut app = app_with_help("alt+enter");
+        type_line(&mut app, "stats");
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
+        assert!(app.floating.is_some());
+        assert_eq!(app.prompt, "stats");
+        assert_eq!(app.take_pending(), None);
+    }
+
+    #[test]
+    fn plain_enter_still_submits_when_alt_enter_rebound() {
+        let mut app = app_with_help("alt+enter");
+        type_line(&mut app, "stats");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.take_pending(), Some(Command::Stats));
+    }
+
+    #[test]
+    fn alt_q_and_alt_digits_work_with_help_rebound() {
+        let mut app = app_with_help("ctrl+h");
+        app.handle_key(alt('2'));
+        assert_eq!(app.focus, Focus(1));
+        app.handle_key(alt('3'));
+        assert_eq!(app.focus, Focus(2));
+        app.handle_key(alt('q'));
+        assert!(app.should_quit);
     }
 }
