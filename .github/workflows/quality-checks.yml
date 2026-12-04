@@ -3,9 +3,12 @@ name: Code Quality Checks
 on:
   push:
     branches: [main, develop]
+    # ats-tui/ is covered by rust.yml; required check Quality Assurance (3.12) does not report for ats-tui-only changes
+    paths-ignore: ["ats-tui/**"]
   pull_request:
     branches: [main, develop]
     types: [opened, synchronize, reopened, edited]
+    paths-ignore: ["ats-tui/**"]
 
 jobs:
   changes:
