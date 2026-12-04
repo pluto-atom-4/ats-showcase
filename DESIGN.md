@@ -163,7 +163,7 @@ See CLAUDE.md and `.claude/rules/` for enforcement mechanisms.
 
 **Quick Setup:**
 ```bash
-uv sync && uv run python -m spacy download en_core_web_md
+uv sync
 uv run playwright install chromium
 cp .env.example .env
 # Database schema is created automatically on first run; no separate init command exists.

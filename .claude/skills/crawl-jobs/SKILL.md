@@ -36,9 +36,6 @@ Fetch raw HTML from career pages, clean text, chunk by sentences, estimate token
 # Install dependencies
 uv sync
 
-# Download NLP model
-uv run python -m spacy download en_core_web_md
-
 # Download Chromium
 uv run playwright install chromium
 
