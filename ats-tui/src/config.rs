@@ -86,7 +86,6 @@ impl Chord {
         parts.join("+")
     }
 
-    /// Name of the built-in binding this chord would shadow, if any.
     fn reserved_for(&self) -> Option<&'static str> {
         let ctrl = self.modifiers.contains(KeyModifiers::CONTROL);
         let alt = self.modifiers.contains(KeyModifiers::ALT);
@@ -96,6 +95,7 @@ impl Chord {
             KeyCode::Char('q') if alt => Some("quit"),
             KeyCode::Char(c) if alt && c.is_ascii_digit() => Some("pane focus"),
             KeyCode::Char(_) if types_text => Some("prompt text entry"),
+            KeyCode::Enter if types_text => Some("prompt submit"),
             KeyCode::Tab => Some("suggestion accept"),
             KeyCode::Esc => Some("suggestion dismiss"),
             KeyCode::Backspace => Some("prompt editing"),
@@ -847,6 +847,26 @@ mod tests {
     #[test]
     fn collision_backspace_is_rejected() {
         assert_reserved("backspace", "backspace", "Backspace", "prompt editing");
+    }
+
+    #[test]
+    fn collision_enter_is_rejected() {
+        assert_reserved("enter", "enter", "Enter", "prompt submit");
+    }
+
+    #[test]
+    fn collision_shift_enter_is_rejected() {
+        assert_reserved("shiftenter", "shift+enter", "Shift+Enter", "prompt submit");
+    }
+
+    #[test]
+    fn alt_and_ctrl_enter_stay_bindable() {
+        assert_eq!(Chord::parse("alt+enter").unwrap().code, KeyCode::Enter);
+        assert_eq!(Chord::parse("ctrl+enter").unwrap().code, KeyCode::Enter);
+        let config: Config = toml::from_str("[keys]\nhelp = \"ctrl+enter\"\n").unwrap();
+        assert_eq!(config.keys.help.code, KeyCode::Enter);
+        let config: Config = toml::from_str("[keys]\nhelp = \"alt+enter\"\n").unwrap();
+        assert_eq!(config.keys.help.code, KeyCode::Enter);
     }
 
     #[test]
