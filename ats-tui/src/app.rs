@@ -165,8 +165,6 @@ impl App {
         self
     }
 
-    // Unused by the bin until main.rs passes config.keys; drop the allow when it does.
-    #[allow(dead_code)]
     pub fn with_focus_keys(mut self, keys: &KeysConfig) -> Self {
         self.focus_keys = focus_table(keys);
         self
