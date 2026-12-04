@@ -80,9 +80,6 @@ fn narrow_stack(area: Rect, visible: &[&'static str]) -> HashMap<&'static str, R
         .filter(|(id, _)| visible.contains(id))
         .collect();
     let total: u16 = panes.iter().map(|(_, weight)| weight).sum();
-    if total == 0 {
-        return HashMap::new();
-    }
     let mut sizes: Vec<u16> = panes
         .iter()
         .map(|(_, weight)| weight * 100 / total)
