@@ -894,11 +894,10 @@ mod tests {
 
     #[test]
     fn layout_section_validation_table() {
-        const FLAT_3: &str = r#"{ name = "prompt", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#;
         const PAIR: &str = r#"{ name = "sessions", size = 25 }, { size = 75, panes = [{ name = "response", size = 85 }, { name = "prompt", size = 15 }] }"#;
         let cases: Vec<(&str, String, Option<&str>)> = vec![
-            ("good flat", section(Some("horizontal"), FLAT_3), None),
-            ("good flat no direction", section(None, FLAT_3), None),
+            ("good flat", section(Some("horizontal"), FLAT_PANES), None),
+            ("good flat no direction", section(None, FLAT_PANES), None),
             ("good pair", section(Some("horizontal"), PAIR), None),
             (
                 "root sum 90",
@@ -979,7 +978,7 @@ mod tests {
             ),
             (
                 "invalid direction",
-                section(Some("diagonal"), FLAT_3),
+                section(Some("diagonal"), FLAT_PANES),
                 Some("direction must be"),
             ),
             (
