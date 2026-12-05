@@ -210,6 +210,22 @@ mod tests {
         }
     }
 
+    fn response_then_prompt_layout() -> LayoutSection {
+        LayoutSection {
+            direction: None,
+            panes: vec![
+                Cell {
+                    size: 50,
+                    node: Node::Pane("response"),
+                },
+                Cell {
+                    size: 50,
+                    node: Node::Pane("prompt"),
+                },
+            ],
+        }
+    }
+
     fn default_areas(width: u16, height: u16) -> [Rect; 3] {
         let layout = LayoutSection::builtin();
         let areas = pane_areas(Rect::new(0, 0, width, height), &layout, &ALL_VISIBLE);
@@ -582,6 +598,15 @@ panes = [
         let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
         assert!(!all.contains("Sessions"), "{all}");
         assert!(!all.contains("(no sessions)"), "{all}");
+        assert!(all.contains("Prompt"), "{all}");
+        assert!(all.contains("Response"), "{all}");
+    }
+
+    #[test]
+    fn flat_two_pane_layout_renders_response_and_prompt_titles() {
+        let app = App::default().with_layout(response_then_prompt_layout());
+        let buffer = render(&app, 120, 30);
+        let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
         assert!(all.contains("Prompt"), "{all}");
         assert!(all.contains("Response"), "{all}");
     }
