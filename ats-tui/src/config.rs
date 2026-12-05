@@ -1112,6 +1112,16 @@ mod tests {
         assert!(message.contains("layout"), "{message}");
     }
 
+    #[test]
+    fn empty_panes_list_in_layout_gives_builtin_and_shape_msg() {
+        let dir = TempDir::new("emptypanes");
+        let path = dir.write("layout.toml", &section(None, ""));
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config.into_layout(), LayoutSection::builtin());
+        let message = message.expect("one message for empty panes");
+        assert_eq!(message.lines().last(), Some(SHAPE_MSG), "{message}");
+    }
+
     fn keys_message(tag: &str, body: &str) -> String {
         let dir = TempDir::new(tag);
         let path = dir.write("keys.toml", body);
