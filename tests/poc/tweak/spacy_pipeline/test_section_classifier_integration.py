@@ -17,6 +17,7 @@ Run with:
 """
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, List, Tuple
 
@@ -41,10 +42,12 @@ def spacy_module():
 
 
 @pytest.fixture(scope="module")
-def nlp(spacy_module: Any, spacy_model: Any) -> Any:
+def nlp(spacy_module: Any, spacy_model: Any) -> Iterator[Any]:
     nlp = spacy_module.load("en_core_web_md")
     MarkdownSpanRuler(nlp)
-    return nlp
+    pipes_before = list(nlp.pipe_names)
+    yield nlp
+    assert nlp.pipe_names == pipes_before
 
 
 @pytest.fixture
