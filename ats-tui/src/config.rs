@@ -758,7 +758,7 @@ mod tests {
         assert_eq!(config, Config::default());
         let message = message.expect("message for unknown layout key");
         assert!(message.contains("layoutdirecton.toml"), "{message}");
-        assert!(message.contains("layout"), "{message}");
+        assert!(message.contains("in layout,"), "{message}");
         assert!(message.contains("directon"), "{message}");
         assert!(message.contains("panes, direction"), "{message}");
     }
@@ -771,8 +771,15 @@ mod tests {
 
     #[test]
     fn layout_pair_unknown_key_is_rejected() {
+        let dir = TempDir::new("layoutpairdirn");
         let body = "[layout]\ndirection = \"horizontal\"\npanes = [{ name = \"sessions\", size = 25 }, { size = 75, dirn = 1, panes = [{ name = \"response\", size = 85 }, { name = \"prompt\", size = 15 }] }]\n";
-        assert_unknown_key_rejected("layoutpairdirn", body, "layout pair", "dirn");
+        let path = dir.write("layoutpairdirn.toml", body);
+        let (config, message) = load_or_default(Some(&path), &dir.path("default.toml")).unwrap();
+        assert_eq!(config, Config::default());
+        let message = message.expect("message for unknown pair key");
+        assert!(message.contains("layoutpairdirn.toml"), "{message}");
+        assert!(message.contains("in layout pair,"), "{message}");
+        assert!(message.contains("dirn"), "{message}");
     }
 
     #[test]
