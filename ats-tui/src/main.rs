@@ -20,7 +20,7 @@ use log::LevelFilter;
 use matcher::Matcher;
 use mcp_client::McpClient;
 use ratatui::DefaultTerminal;
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::process::Command as ProcessCommand;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
@@ -255,6 +255,84 @@ fn run(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Kind {
+    Text,
+    Int,
+    Switch(bool),
+}
+
+/// Prompt flag, JSON key, and value kind; the MCP wrapper adds the server-side arguments.
+type FlagSpec = (&'static str, &'static str, Kind);
+
+const CRAWL_LIST_FLAGS: &[FlagSpec] = &[
+    ("--company", "company", Kind::Text),
+    ("--headless", "headless", Kind::Switch(true)),
+    ("--no-headless", "headless", Kind::Switch(false)),
+    ("--timeout-ms", "timeout_ms", Kind::Int),
+];
+const CRAWL_DETAILS_FLAGS: &[FlagSpec] = &[
+    ("--input", "input", Kind::Text),
+    ("--max-jobs", "max_jobs", Kind::Int),
+];
+const BATCH_PROCESSOR_FLAGS: &[FlagSpec] = &[
+    ("--input-path", "input_path", Kind::Text),
+    ("--company", "company", Kind::Text),
+];
+
+fn flags_to_json(args: &[String], allowed: &[FlagSpec]) -> Result<Value, String> {
+    let mut map = serde_json::Map::new();
+    let mut tokens = args.iter();
+    while let Some(flag) = tokens.next() {
+        let Some((_, key, kind)) = allowed.iter().find(|(name, _, _)| *name == flag.as_str())
+        else {
+            return Err(format!("unknown argument `{flag}`"));
+        };
+        let value = match kind {
+            Kind::Switch(on) => json!(on),
+            Kind::Text => {
+                let raw = tokens
+                    .next()
+                    .ok_or_else(|| format!("{flag} needs a value"))?;
+                json!(raw)
+            }
+            Kind::Int => {
+                let raw = tokens
+                    .next()
+                    .ok_or_else(|| format!("{flag} needs a value"))?;
+                let number = raw
+                    .parse::<u64>()
+                    .map_err(|_| format!("{flag} needs a whole number"))?;
+                json!(number)
+            }
+        };
+        map.insert((*key).to_owned(), value);
+    }
+    Ok(Value::Object(map))
+}
+
+/// The MCP tool and JSON arguments for a command; `Ok(None)` when no tool is called.
+fn tool_request(command: Command) -> Result<Option<(&'static str, Value)>, String> {
+    Ok(match command {
+        Command::Usage => None,
+        Command::Stats => Some(("get_stats", json!({}))),
+        Command::Query { keyword, min_score } => Some((
+            "query_jobs",
+            json!({ "keyword": keyword, "min_score": min_score }),
+        )),
+        Command::CrawlList { args } => {
+            Some(("crawl_list", flags_to_json(&args, CRAWL_LIST_FLAGS)?))
+        }
+        Command::CrawlDetails { args } => {
+            Some(("crawl_details", flags_to_json(&args, CRAWL_DETAILS_FLAGS)?))
+        }
+        Command::BatchProcessor { args } => Some((
+            "batch_processor",
+            flags_to_json(&args, BATCH_PROCESSOR_FLAGS)?,
+        )),
+    })
+}
+
 fn dispatch(
     calls: &mut Calls,
     runtime: &Runtime,
@@ -262,17 +340,11 @@ fn dispatch(
     app: &mut App,
     command: Command,
 ) {
-    let (tool, args) = match command {
-        Command::Usage => return,
-        Command::Stats => ("get_stats", json!({})),
-        Command::Query { keyword, min_score } => (
-            "query_jobs",
-            json!({ "keyword": keyword, "min_score": min_score }),
-        ),
-        Command::CrawlList { .. }
-        | Command::CrawlDetails { .. }
-        | Command::BatchProcessor { .. } => {
-            app.finish_call(Err("command not wired yet".to_owned()));
+    let (tool, args) = match tool_request(command) {
+        Ok(Some(request)) => request,
+        Ok(None) => return,
+        Err(message) => {
+            app.finish_call(Err(message));
             return;
         }
     };
@@ -411,6 +483,98 @@ mod tests {
             vec!["unknown matcher `foo`, using nucleo".to_owned()]
         );
         std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
+    }
+
+    #[test]
+    fn stats_and_query_requests_are_unchanged() {
+        assert_eq!(
+            tool_request(Command::Stats),
+            Ok(Some(("get_stats", json!({}))))
+        );
+        assert_eq!(
+            tool_request(Command::Query {
+                keyword: "rust".to_owned(),
+                min_score: 70,
+            }),
+            Ok(Some((
+                "query_jobs",
+                json!({ "keyword": "rust", "min_score": 70 })
+            )))
+        );
+    }
+
+    #[test]
+    fn usage_request_calls_no_tool() {
+        assert_eq!(tool_request(Command::Usage), Ok(None));
+    }
+
+    #[test]
+    fn crawl_list_maps_allowed_flags_to_keys() {
+        let command = Command::CrawlList {
+            args: argv(&["--company", "Acme", "--no-headless", "--timeout-ms", "5000"]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Ok(Some((
+                "crawl_list",
+                json!({ "company": "Acme", "headless": false, "timeout_ms": 5000 })
+            )))
+        );
+    }
+
+    #[test]
+    fn crawl_details_maps_allowed_flags_to_keys() {
+        let command = Command::CrawlDetails {
+            args: argv(&["--input", "data/work/a_jobs.json", "--max-jobs", "5"]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Ok(Some((
+                "crawl_details",
+                json!({ "input": "data/work/a_jobs.json", "max_jobs": 5 })
+            )))
+        );
+    }
+
+    #[test]
+    fn batch_processor_maps_allowed_flags_to_keys() {
+        let command = Command::BatchProcessor {
+            args: argv(&[
+                "--input-path",
+                "data/work/a_details.json",
+                "--company",
+                "Acme",
+            ]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Ok(Some((
+                "batch_processor",
+                json!({ "input_path": "data/work/a_details.json", "company": "Acme" })
+            )))
+        );
+    }
+
+    #[test]
+    fn tool_flag_outside_allow_list_is_rejected() {
+        let command = Command::CrawlDetails {
+            args: argv(&["--company", "Acme"]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Err("unknown argument `--company`".to_owned())
+        );
+    }
+
+    #[test]
+    fn non_integer_timeout_is_rejected() {
+        let command = Command::CrawlList {
+            args: argv(&["--company", "Acme", "--timeout-ms", "soon"]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Err("--timeout-ms needs a whole number".to_owned())
+        );
     }
 
     #[cfg(unix)]
