@@ -18,7 +18,7 @@ const COMMAND_WORDS: [&str; 5] = [
     "batch_processor",
 ];
 
-// Stub variant fields are read only by the main.rs stubs until #1243 wires dispatch.
+// Removed by #1243, which reads the variant fields; the stub arms in main.rs ignore them.
 #[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -323,7 +323,7 @@ impl App {
         }
     }
 
-    /// Recomputes the suggestion list from the prompt; an empty prompt or no match hides it.
+    /// Recomputes the suggestion list from the prompt minus a leading `/`; an empty word or no match hides it.
     pub fn refresh_suggestions(&mut self) {
         let needle = self.prompt.strip_prefix('/').unwrap_or(&self.prompt);
         let matches = self.matcher.rank(needle, &self.candidates);
