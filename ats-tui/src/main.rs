@@ -25,7 +25,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinSet;
 
-const DEFAULT_MCP_CMD: &str = "uv run python -m src.mcp_server";
+const DEFAULT_MCP_CMD: &str = "uv run python mcp-server";
 const DEFAULT_CONFIG_FILE: &str = "ats-tui.toml";
 // Poll instead of blocking read so the loop sees the quit flag from a signal.
 const TICK: Duration = Duration::from_millis(100);
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn override_keeps_repo_root_cwd() {
-        let command = build_command("python3 -m src.mcp_server").expect("spec is non-empty");
+        let command = build_command("python3 mcp-server").expect("spec is non-empty");
         assert_eq!(
             command.as_std().get_current_dir(),
             Some(repo_root().as_path())
