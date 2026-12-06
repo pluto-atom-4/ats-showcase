@@ -14,8 +14,6 @@ pub struct Config {
     pub layout: Option<LayoutSection>,
     pub suggest: SuggestConfig,
     pub keys: KeysConfig,
-    #[allow(dead_code)]
-    pub debug: DebugConfig,
     pub log: LogConfig,
 }
 
@@ -26,7 +24,6 @@ impl Default for Config {
             layout: Some(LayoutSection::builtin()),
             suggest: SuggestConfig::default(),
             keys: KeysConfig::default(),
-            debug: DebugConfig::default(),
             log: LogConfig::default(),
         }
     }
@@ -247,23 +244,6 @@ fn check_key_clashes(keys: &KeysConfig) -> Result<(), (&'static str, String)> {
 }
 
 const DEFAULT_LOG_FILE: &str = "ats-tui.log";
-
-/// The `[debug]` table.
-#[derive(Debug, Default, Deserialize, PartialEq)]
-#[serde(default, deny_unknown_fields)]
-#[allow(dead_code)]
-pub struct DebugConfig {
-    pub log_keys: bool,
-    pub log_path: Option<String>,
-}
-
-impl DebugConfig {
-    /// Resolves `log_path` against `root`; an absolute path is kept as-is.
-    #[allow(dead_code)]
-    pub fn log_file(&self, root: &Path) -> PathBuf {
-        root.join(self.log_path.as_deref().unwrap_or(DEFAULT_LOG_FILE))
-    }
-}
 
 const DEFAULT_LOG_LEVEL: &str = "info";
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
@@ -797,13 +777,13 @@ mod tests {
     }
 
     #[test]
-    fn debug_unknown_key_is_rejected() {
-        assert_unknown_key_rejected(
-            "debugpathh",
-            "[debug]\nlog_pathh = \"x.log\"\n",
-            "debug",
-            "log_pathh",
-        );
+    fn debug_table_is_rejected_with_log_hint() {
+        let dir = TempDir::new("debugtable");
+        let path = dir.write("debugtable.toml", "[debug]\nlog_pathh = \"x.log\"\n");
+        let message = load(&path).unwrap_err().to_string();
+        assert!(message.contains("debugtable.toml"), "{message}");
+        assert!(message.contains("[debug]"), "{message}");
+        assert!(message.contains("[log]"), "{message}");
     }
 
     const FLAT_PANES: &str = r#"{ name = "prompt", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#;
@@ -858,57 +838,9 @@ mod tests {
                     matcher: "nucleo".to_string(),
                 },
                 keys: KeysConfig::default(),
-                debug: DebugConfig::default(),
                 log: LogConfig::default(),
             }
         );
-    }
-
-    #[test]
-    fn debug_section_defaults_off_with_no_path() {
-        let config: Config = toml::from_str("").unwrap();
-        assert!(!config.debug.log_keys);
-        assert_eq!(config.debug.log_path, None);
-        let config: Config = toml::from_str("[debug]\n").unwrap();
-        assert_eq!(config.debug, DebugConfig::default());
-    }
-
-    #[test]
-    fn debug_section_parses_log_keys_and_path() {
-        let config: Config =
-            toml::from_str("[debug]\nlog_keys = true\nlog_path = \"keys.log\"\n").unwrap();
-        assert!(config.debug.log_keys);
-        assert_eq!(config.debug.log_path.as_deref(), Some("keys.log"));
-    }
-
-    #[test]
-    fn debug_wrong_type_names_field_path() {
-        let dir = TempDir::new("debugtype");
-        let path = dir.write("debug.toml", "[debug]\nlog_keys = \"yes\"\n");
-        match load(&path).unwrap_err() {
-            ConfigError::Field { key, .. } => assert_eq!(key, "debug.log_keys"),
-            other => panic!("expected Field error, got {other}"),
-        }
-    }
-
-    #[test]
-    fn debug_log_file_joins_relative_and_keeps_absolute() {
-        let root = Path::new("/repo");
-        assert_eq!(
-            DebugConfig::default().log_file(root),
-            root.join("ats-tui.log")
-        );
-        let relative = DebugConfig {
-            log_keys: true,
-            log_path: Some("logs/keys.log".to_owned()),
-        };
-        assert_eq!(relative.log_file(root), root.join("logs/keys.log"));
-        let absolute = std::env::temp_dir().join("keys.log");
-        let absolute_cfg = DebugConfig {
-            log_keys: true,
-            log_path: Some(absolute.display().to_string()),
-        };
-        assert_eq!(absolute_cfg.log_file(root), absolute);
     }
 
     #[test]
