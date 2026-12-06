@@ -104,11 +104,12 @@ select = [
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["models", "browser", "cli", "llm", "parsers", "storage", "tokenization", "verification", "src"]
+known-first-party = ["models", "browser", "cli", "llm", "parsers", "storage", "tokenization", "verification", "src", "ats_mcp"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401", "F403"]
 "tests/*" = ["F401", "F403"]
+"mcp-server/tests/*" = ["F401", "F403"]
 ".claude/prototypes/*" = ["E402", "E501", "C401", "F841", "B905", "C901"]  # Debug/test utilities
 ".claude/scripts/*" = ["C901", "B007"]  # Analysis/debug scripts
 "src/llm/provider.py" = ["C901"]  # assess_job method complexity (retry logic)
@@ -119,11 +120,11 @@ known-first-party = ["models", "browser", "cli", "llm", "parsers", "storage", "t
 "src/poc/*" = ["C901"]  # POC pipelines (9-stage orchestration)
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "mcp-server/tests"]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-pythonpath = ["src"]
+pythonpath = ["src", ".", "mcp-server"]
 addopts = "--strict-markers -v --tb=short"
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
@@ -140,6 +141,7 @@ warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
 ignore_missing_imports = true
+mypy_path = ["mcp-server"]
 exclude = ["build/", "dist/"]
 
 [[tool.mypy.overrides]]
