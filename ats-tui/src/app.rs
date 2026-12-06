@@ -18,8 +18,6 @@ const COMMAND_WORDS: [&str; 5] = [
     "batch_processor",
 ];
 
-// Removed by #1243, which reads the variant fields; the stub arms in main.rs ignore them.
-#[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Stats,
