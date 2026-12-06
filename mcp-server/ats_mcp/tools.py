@@ -100,10 +100,10 @@ def _summarize(env: Envelope, count: Callable[[Entries], dict[str, int]]) -> Env
     return Envelope(tool=env.tool, ok=True, result=result, error=None, log=env.log, meta=env.meta)
 
 
-async def crawl_details(input_path: str, max_jobs: int | None = None, log_level: str = "info") -> Envelope:
+async def crawl_details(input: str, max_jobs: int | None = None, log_level: str = "info") -> Envelope:
     """Fetch job detail pages for a listing JSON inside the work root."""
-    output = WORK_ROOT / f"{Path(input_path).stem}_details.json"
-    args = {"--input": input_path, "--output": str(output), "--config-dir": str(CONFIG_DIR)}
+    output = WORK_ROOT / f"{Path(input).stem}_details.json"
+    args = {"--input": input, "--output": str(output), "--config-dir": str(CONFIG_DIR)}
     if max_jobs is not None:
         args["--max-jobs"] = str(max_jobs)
     env = await run_tool(
