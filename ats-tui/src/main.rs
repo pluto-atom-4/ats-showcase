@@ -269,6 +269,12 @@ fn dispatch(
             "query_jobs",
             json!({ "keyword": keyword, "min_score": min_score }),
         ),
+        Command::CrawlList { .. }
+        | Command::CrawlDetails { .. }
+        | Command::BatchProcessor { .. } => {
+            app.finish_call(Err("command not wired yet".to_owned()));
+            return;
+        }
     };
     let Some(client) = client else {
         app.finish_call(Err("MCP server not running".to_owned()));
