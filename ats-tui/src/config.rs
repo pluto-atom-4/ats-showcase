@@ -15,6 +15,8 @@ pub struct Config {
     pub suggest: SuggestConfig,
     pub keys: KeysConfig,
     pub debug: DebugConfig,
+    #[allow(dead_code)]
+    pub log: LogConfig,
 }
 
 impl Default for Config {
@@ -25,6 +27,7 @@ impl Default for Config {
             suggest: SuggestConfig::default(),
             keys: KeysConfig::default(),
             debug: DebugConfig::default(),
+            log: LogConfig::default(),
         }
     }
 }
@@ -257,6 +260,50 @@ impl DebugConfig {
     /// Resolves `log_path` against `root`; an absolute path is kept as-is.
     pub fn log_file(&self, root: &Path) -> PathBuf {
         root.join(self.log_path.as_deref().unwrap_or(DEFAULT_LOG_FILE))
+    }
+}
+
+const DEFAULT_LOG_LEVEL: &str = "info";
+const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
+
+/// The `[log]` table.
+// Unread until #1240 wires the logger; remove the allow with that change.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+#[allow(dead_code)]
+pub struct LogConfig {
+    #[serde(deserialize_with = "deserialize_log_level")]
+    pub level: String,
+    pub path: String,
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            level: DEFAULT_LOG_LEVEL.to_owned(),
+            path: DEFAULT_LOG_FILE.to_owned(),
+        }
+    }
+}
+
+impl LogConfig {
+    /// Resolves `path` against `root`; an absolute path is kept as-is.
+    #[allow(dead_code)]
+    pub fn log_file(&self, root: &Path) -> PathBuf {
+        root.join(&self.path)
+    }
+}
+
+fn deserialize_log_level<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let lower = text.to_ascii_lowercase();
+    if LOG_LEVELS.contains(&lower.as_str()) {
+        Ok(lower)
+    } else {
+        Err(de::Error::custom(format!(
+            "unknown log level `{text}`, expected one of: {}",
+            LOG_LEVELS.join(", ")
+        )))
     }
 }
 
@@ -575,6 +622,19 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
             key: err.path().to_string(),
             source: Box::new(err.into_inner()),
         })?;
+    // Checked after deserializing: a Value-backed parse drops the span text that field errors carry.
+    if text
+        .parse::<Table>()
+        .is_ok_and(|table| matches!(table.get("debug"), Some(Value::Table(_))))
+    {
+        return Err(ConfigError::Field {
+            path: path.to_path_buf(),
+            key: "debug".to_owned(),
+            source: Box::new(<toml::de::Error as de::Error>::custom(
+                "the [debug] table was renamed to [log]",
+            )),
+        });
+    }
     check_key_clashes(&config.keys).map_err(|(key, message)| ConfigError::Field {
         path: path.to_path_buf(),
         key: key.to_owned(),
@@ -800,6 +860,7 @@ mod tests {
                 },
                 keys: KeysConfig::default(),
                 debug: DebugConfig::default(),
+                log: LogConfig::default(),
             }
         );
     }
@@ -847,6 +908,80 @@ mod tests {
         let absolute_cfg = DebugConfig {
             log_keys: true,
             log_path: Some(absolute.display().to_string()),
+        };
+        assert_eq!(absolute_cfg.log_file(root), absolute);
+    }
+
+    #[test]
+    fn log_level_defaults_to_info() {
+        assert_eq!(LogConfig::default().level, "info");
+        assert_eq!(Config::default().log.level, "info");
+    }
+
+    #[test]
+    fn log_level_parses_all_five_case_insensitively() {
+        for (input, expected) in [
+            ("ERROR", "error"),
+            ("Warn", "warn"),
+            ("info", "info"),
+            ("DeBug", "debug"),
+            ("trace", "trace"),
+        ] {
+            let body = format!("[log]\nlevel = \"{input}\"\n");
+            let config: Config = toml::from_str(&body).unwrap();
+            assert_eq!(config.log.level, expected);
+        }
+    }
+
+    #[test]
+    fn log_unknown_level_is_rejected() {
+        let err = toml::from_str::<Config>("[log]\nlevel = \"verbose\"\n").unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("unknown log level `verbose`"), "{message}");
+        assert!(
+            message.contains("expected one of: error, warn, info, debug, trace"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn log_table_without_level_is_info() {
+        let config: Config = toml::from_str("[log]\npath = \"x.log\"\n").unwrap();
+        assert_eq!(config.log.level, "info");
+        assert_eq!(config.log.path, "x.log");
+    }
+
+    #[test]
+    fn log_unknown_key_is_rejected() {
+        assert_unknown_key_rejected("logkeylevl", "[log]\nlevl = \"info\"\n", "log", "levl");
+    }
+
+    #[test]
+    fn leftover_debug_table_names_log() {
+        let dir = TempDir::new("leftoverdebug");
+        let path = dir.write("leftover.toml", "[debug]\nlog_keys = true\n");
+        let err = load(&path).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("[log]"), "{message}");
+        assert!(message.contains("leftover.toml"), "{message}");
+    }
+
+    #[test]
+    fn log_path_resolves_against_root() {
+        let root = Path::new("/repo");
+        assert_eq!(
+            LogConfig::default().log_file(root),
+            root.join("ats-tui.log")
+        );
+        let relative = LogConfig {
+            level: "debug".to_owned(),
+            path: "logs/ats.log".to_owned(),
+        };
+        assert_eq!(relative.log_file(root), root.join("logs/ats.log"));
+        let absolute = std::env::temp_dir().join("ats.log");
+        let absolute_cfg = LogConfig {
+            level: "info".to_owned(),
+            path: absolute.display().to_string(),
         };
         assert_eq!(absolute_cfg.log_file(root), absolute);
     }

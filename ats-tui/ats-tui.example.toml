@@ -10,10 +10,14 @@
 # focus_response = "alt+2"
 # focus_sessions = "alt+3"
 #
-# Key-press debug log. Typed characters are logged as Char(_), never the character.
-# [debug]
-# log_keys = false
-# log_path = "ats-tui.log"   # relative paths resolve against the repo root
+# Logging. level: error | warn | info | debug | trace (case-insensitive), for all of ats_tui.
+# path: relative paths resolve against the repo root; the default when the key or table is missing.
+[log]
+level = "info"
+path = "ats-tui.log"
+# [log]
+# level = "info"
+# path = "ats-tui.log"
 
 # Two-pane layout: `response` then `prompt`, sizes sum to 100; omitted panes are not drawn.
 # [layout]
