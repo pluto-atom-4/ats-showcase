@@ -776,16 +776,6 @@ mod tests {
         assert_unknown_key_rejected("keysfocus", "[keys]\nfocus = \"alt+f\"\n", "keys", "focus");
     }
 
-    #[test]
-    fn debug_table_is_rejected_with_log_hint() {
-        let dir = TempDir::new("debugtable");
-        let path = dir.write("debugtable.toml", "[debug]\nlog_pathh = \"x.log\"\n");
-        let message = load(&path).unwrap_err().to_string();
-        assert!(message.contains("debugtable.toml"), "{message}");
-        assert!(message.contains("[debug]"), "{message}");
-        assert!(message.contains("[log]"), "{message}");
-    }
-
     const FLAT_PANES: &str = r#"{ name = "prompt", size = 30 }, { name = "response", size = 50 }, { name = "sessions", size = 20 }"#;
 
     #[test]
@@ -893,6 +883,7 @@ mod tests {
         let path = dir.write("leftover.toml", "[debug]\nlog_keys = true\n");
         let err = load(&path).unwrap_err();
         let message = err.to_string();
+        assert!(message.contains("[debug]"), "{message}");
         assert!(message.contains("[log]"), "{message}");
         assert!(message.contains("leftover.toml"), "{message}");
     }
