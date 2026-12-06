@@ -26,6 +26,15 @@ def _writer(output_flag: str, payload: object) -> str:
     )
 
 
+def _dir_writer(payload: object) -> str:
+    text = json.dumps(payload)
+    return (
+        "import sys, pathlib; a = sys.argv[1:]; "
+        f"d = pathlib.Path(a[a.index('--output-dir') + 1]); "
+        f"(d / 'Acme_jobs.json').write_text({text!r}); print('wrote output')"
+    )
+
+
 def _child(script: str, argvs: list[list[str]]) -> Runner:
     async def spawn(argv: list[str]) -> asyncio.subprocess.Process:
         argvs.append(argv)
@@ -175,3 +184,54 @@ def test_each_tool_passes_log_level_to_wrapper(harness: Harness, log_level: str)
     asyncio.run(tools.crawl_details(str(source), log_level=log_level))
     asyncio.run(tools.batch_processor(str(source), log_level=log_level))
     assert [k["log_level"] for k in harness.kwargs] == [log_level, log_level]
+
+
+def test_crawl_list_ok_summarises_jobs_count(harness: Harness) -> None:
+    payload = [{"title": "a"}, {"title": "b"}, {"title": "c"}]
+    harness.install(_dir_writer(payload))
+
+    env = asyncio.run(tools.crawl_list("Acme"))
+
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.summary == "crawl_list: jobs=3"
+    assert env.result.counts == {"jobs": 3}
+    assert env.result.output_path == str(harness.root / "Acme_jobs.json")
+    argv = harness.argvs[0]
+    assert argv[argv.index("--company") + 1] == "Acme"
+
+
+def test_crawl_list_unknown_company_is_bad_arguments(harness: Harness) -> None:
+    harness.install(_dir_writer([]))
+
+    env = asyncio.run(tools.crawl_list("Nobody"))
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert harness.argvs == []
+
+
+@pytest.mark.parametrize(
+    ("headless", "emitted", "absent"),
+    [(True, "--headless", "--no-headless"), (False, "--no-headless", "--headless")],
+)
+def test_crawl_list_headless_emits_exactly_one_flag(
+    harness: Harness, headless: bool, emitted: str, absent: str
+) -> None:
+    harness.install(_dir_writer([]))
+
+    asyncio.run(tools.crawl_list("Acme", headless=headless))
+
+    argv = harness.argvs[0]
+    assert emitted in argv
+    assert absent not in argv
+
+
+def test_crawl_list_passes_timeout_ms(harness: Harness) -> None:
+    harness.install(_dir_writer([]))
+
+    asyncio.run(tools.crawl_list("Acme", timeout_ms=1234))
+
+    argv = harness.argvs[0]
+    assert argv[argv.index("--timeout-ms") + 1] == "1234"

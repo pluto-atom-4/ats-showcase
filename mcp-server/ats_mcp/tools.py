@@ -11,6 +11,7 @@ WORK_ROOT = DEFAULT_WORK_ROOT
 CONFIG_DIR = REPO_ROOT / "config"
 DETAILS_MODULE = "src.poc.tweak.crawl_details"
 BATCH_MODULE = "src.poc.tweak.batch_processor"
+LIST_MODULE = "src.poc.tweak.crawl_list"
 
 ALLOWED_DETAILS: dict[str, FlagKind] = {
     "--input": "input_path",
@@ -25,20 +26,29 @@ ALLOWED_BATCH: dict[str, FlagKind] = {
     "--config-dir": "str",
 }
 
+ALLOWED_CRAWL_LIST: dict[str, FlagKind] = {
+    "--company": "str",
+    "--headless": "bool",
+    "--no-headless": "bool",
+    "--timeout-ms": "int",
+    "--output-dir": "output_dir",
+    "--config-dir": "str",
+}
+
 Entries = list[dict[str, Any]]
 
 
-def _known_company(company: str) -> bool:
+def _company_key(company: str) -> str | None:
     try:
         merged = load_all_company_configs(str(CONFIG_DIR))
     except (OSError, ValueError):
-        return False
+        return None
     wanted = company.strip().lower()
     for key, cfg in merged.items():
         name = str(cfg.get("name", "")) if isinstance(cfg, dict) else ""
         if wanted in {key.lower(), name.strip().lower()}:
-            return True
-    return False
+            return key
+    return None
 
 
 def _bad_arguments(tool: str, message: str) -> Envelope:
@@ -64,6 +74,10 @@ def _batch_counts(entries: Entries) -> dict[str, int]:
         "skills": sum(len(e["skills"]) for e in entries),
         "technologies": sum(len(e["technologies"]) for e in entries),
     }
+
+
+def _list_counts(entries: Entries) -> dict[str, int]:
+    return {"jobs": len(entries)}
 
 
 def _summarize(env: Envelope, count: Callable[[Entries], dict[str, int]]) -> Envelope:
@@ -105,7 +119,7 @@ async def crawl_details(input_path: str, max_jobs: int | None = None, log_level:
 
 async def batch_processor(input_path: str, company: str | None = None, log_level: str = "info") -> Envelope:
     """Run the batch processor over a details JSON inside the work root."""
-    if company is not None and not _known_company(company):
+    if company is not None and _company_key(company) is None:
         return _bad_arguments("batch_processor", f"company not in config: {company}")
     output = WORK_ROOT / f"{Path(input_path).stem}_results.json"
     args = {"--input-path": input_path, "--output-json": str(output), "--config-dir": str(CONFIG_DIR)}
@@ -120,3 +134,27 @@ async def batch_processor(input_path: str, company: str | None = None, log_level
         work_root=WORK_ROOT,
     )
     return _summarize(env, _batch_counts)
+
+
+async def crawl_list(company: str, headless: bool = True, timeout_ms: int = 30000, log_level: str = "info") -> Envelope:
+    """Crawl one configured company's listing page into the work root."""
+    key = _company_key(company)
+    if key is None:
+        return _bad_arguments("crawl_list", f"company not in config: {company}")
+    args = {
+        "--company": key,
+        "--output-dir": str(WORK_ROOT),
+        "--config-dir": str(CONFIG_DIR),
+        "--timeout-ms": str(timeout_ms),
+        ("--headless" if headless else "--no-headless"): "true",
+    }
+    env = await run_tool(
+        "crawl_list",
+        LIST_MODULE,
+        args,
+        allowed=ALLOWED_CRAWL_LIST,
+        log_level=log_level,
+        work_root=WORK_ROOT,
+        output_name=f"{key}_jobs.json",
+    )
+    return _summarize(env, _list_counts)

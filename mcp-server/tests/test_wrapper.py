@@ -263,3 +263,114 @@ def test_error_record_always_kept_at_error_level(tmp_path: Path) -> None:
     root = _work(tmp_path)
     env = _run(root, _child("import sys; print('bad', file=sys.stderr); sys.exit(1)"), log_level="error")
     assert [r.message for r in env.log] == ["bad"]
+
+
+BOOL_ALLOWED: Mapping[str, FlagKind] = {"--headless": "bool", "--no-headless": "bool", "--output": "output_path"}
+DIR_ALLOWED: Mapping[str, FlagKind] = {"--output-dir": "output_dir", "--headless": "bool"}
+DIR_WRITE = (
+    "import sys, pathlib; a = sys.argv[1:]; d = pathlib.Path(a[a.index('--output-dir') + 1]); "
+    "(d / 'acme_jobs.json').write_text('[]'); print('wrote output')"
+)
+
+
+def _call(
+    root: Path,
+    runner: Runner,
+    args: Mapping[str, str],
+    allowed: Mapping[str, FlagKind],
+    output_name: str | None = None,
+) -> Envelope:
+    return asyncio.run(
+        run_tool(
+            "fake_tool",
+            MODULE,
+            args,
+            allowed=allowed,
+            runner=runner,
+            work_root=root,
+            output_name=output_name,
+        )
+    )
+
+
+def test_bool_true_emits_bare_flag(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    args = {"--headless": "true", "--output": str(root / "out.json")}
+    env = _call(root, _child(WRITE_OUTPUT, seen), args, BOOL_ALLOWED)
+    assert env.ok is True
+    assert seen[0][1:4] == ["--headless", "--output", str((root / "out.json").resolve())]
+
+
+def test_bool_false_emits_nothing(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    args = {"--headless": "false", "--output": str(root / "out.json")}
+    env = _call(root, _child(WRITE_OUTPUT, seen), args, BOOL_ALLOWED)
+    assert env.ok is True
+    assert "--headless" not in seen[0]
+    assert seen[0][1:3] == ["--output", str((root / "out.json").resolve())]
+
+
+def test_bool_negative_flag_emits_only_its_own_name(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    args = {"--no-headless": "true", "--output": str(root / "out.json")}
+    env = _call(root, _child(WRITE_OUTPUT, seen), args, BOOL_ALLOWED)
+    assert env.ok is True
+    assert "--no-headless" in seen[0]
+    assert "--headless" not in seen[0]
+
+
+@pytest.mark.parametrize("value", ["yes", "1", ""])
+def test_bool_value_other_than_true_false_rejected(tmp_path: Path, value: str) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    args = {"--headless": value, "--output": str(root / "out.json")}
+    env = _call(root, _child(WRITE_OUTPUT, seen), args, BOOL_ALLOWED)
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert seen == []
+
+
+def test_output_dir_with_output_file_present_is_ok(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    out_dir = root / "data"
+    out_dir.mkdir()
+    seen: list[list[str]] = []
+    args = {"--output-dir": str(out_dir)}
+    env = _call(root, _child(DIR_WRITE, seen), args, DIR_ALLOWED, output_name="acme_jobs.json")
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.output_path == str((out_dir / "acme_jobs.json").resolve())
+    assert (out_dir / "acme_jobs.json").is_file()
+
+
+def test_output_dir_with_output_file_missing_is_command_failed(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    out_dir = root / "data"
+    out_dir.mkdir()
+    env = _call(
+        root, _child("print('quiet')"), {"--output-dir": str(out_dir)}, DIR_ALLOWED, output_name="acme_jobs.json"
+    )
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "command_failed"
+    assert env.meta.exit_code == 0
+
+
+@pytest.mark.parametrize(
+    ("mode", "name"),
+    [("dir", None), ("dir", "../x.json"), ("dir", "."), ("dir", ""), ("file", "x.json")],
+)
+def test_output_name_misuse_rejected_before_spawn(tmp_path: Path, mode: str, name: str | None) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    if mode == "dir":
+        allowed, args = DIR_ALLOWED, {"--output-dir": str(root)}
+    else:
+        allowed, args = ALLOWED, {"--output": str(root / "out.json")}
+    env = _call(root, _child(DIR_WRITE, seen), args, allowed, output_name=name)
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert seen == []
