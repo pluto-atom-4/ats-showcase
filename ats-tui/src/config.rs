@@ -14,8 +14,8 @@ pub struct Config {
     pub layout: Option<LayoutSection>,
     pub suggest: SuggestConfig,
     pub keys: KeysConfig,
-    pub debug: DebugConfig,
     #[allow(dead_code)]
+    pub debug: DebugConfig,
     pub log: LogConfig,
 }
 
@@ -251,6 +251,7 @@ const DEFAULT_LOG_FILE: &str = "ats-tui.log";
 /// The `[debug]` table.
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
+#[allow(dead_code)]
 pub struct DebugConfig {
     pub log_keys: bool,
     pub log_path: Option<String>,
@@ -258,6 +259,7 @@ pub struct DebugConfig {
 
 impl DebugConfig {
     /// Resolves `log_path` against `root`; an absolute path is kept as-is.
+    #[allow(dead_code)]
     pub fn log_file(&self, root: &Path) -> PathBuf {
         root.join(self.log_path.as_deref().unwrap_or(DEFAULT_LOG_FILE))
     }
@@ -267,10 +269,8 @@ const DEFAULT_LOG_LEVEL: &str = "info";
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 
 /// The `[log]` table.
-// Unread until #1240 wires the logger; remove the allow with that change.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
-#[allow(dead_code)]
 pub struct LogConfig {
     #[serde(deserialize_with = "deserialize_log_level")]
     pub level: String,
@@ -288,7 +288,6 @@ impl Default for LogConfig {
 
 impl LogConfig {
     /// Resolves `path` against `root`; an absolute path is kept as-is.
-    #[allow(dead_code)]
     pub fn log_file(&self, root: &Path) -> PathBuf {
         root.join(&self.path)
     }
