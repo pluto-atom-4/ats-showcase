@@ -2,8 +2,8 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from ats_mcp import server
 
+from ats_mcp import server
 from src.storage.assessment_store import AssessmentStore
 
 
