@@ -1,0 +1,265 @@
+import asyncio
+import os
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from ats_mcp.envelope import Envelope, LogRecord
+from ats_mcp.wrapper import MAX_STREAM_BYTES, FlagKind, Runner, run_tool
+
+ALLOWED: Mapping[str, FlagKind] = {
+    "--input": "input_path",
+    "--limit": "int",
+    "--name": "str",
+    "--output": "output_path",
+}
+MODULE = "src.poc.fake"
+WRITE_OUTPUT = (
+    "import sys, pathlib; a = sys.argv[1:]; "
+    "pathlib.Path(a[a.index('--output') + 1]).write_text('{}'); print('wrote output')"
+)
+
+
+def _child(script: str, seen: list[list[str]] | None = None) -> Runner:
+    async def spawn(argv: list[str]) -> asyncio.subprocess.Process:
+        if seen is not None:
+            seen.append(argv)
+        return await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            script,
+            *argv,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+    return spawn
+
+
+def _work(tmp_path: Path) -> Path:
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "in.json").write_text("{}")
+    return root
+
+
+def _run(
+    root: Path,
+    runner: Runner,
+    args: Mapping[str, str] | None = None,
+    log_level: str = "info",
+    timeout_s: float = 30.0,
+) -> Envelope:
+    default = {"--input": str(root / "in.json"), "--output": str(root / "out.json")}
+    return asyncio.run(
+        run_tool(
+            "fake_tool",
+            MODULE,
+            default if args is None else args,
+            allowed=ALLOWED,
+            log_level=log_level,
+            runner=runner,
+            work_root=root,
+            timeout_s=timeout_s,
+        )
+    )
+
+
+def _with_level(env: Envelope, level: str) -> list[LogRecord]:
+    return [r for r in env.log if r.level == level]
+
+
+def test_success_builds_ok_envelope_with_output(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    env = _run(root, _child(WRITE_OUTPUT, seen))
+    assert env.ok is True
+    assert env.error is None
+    assert env.result is not None
+    assert env.result.summary == "wrote output"
+    assert env.result.output_path == str((root / "out.json").resolve())
+    assert (root / "out.json").is_file()
+    assert env.meta.exit_code == 0
+    assert seen[0][0] == MODULE
+    assert seen[0][1:3] == ["--input", str((root / "in.json").resolve())]
+
+
+def _outside_cases(tmp_path: Path) -> dict[str, str]:
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    escape = os.path.join(os.pardir, "escape.json")
+    return {"absolute": str(outside), "relative": escape}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "unknown_flag",
+        "bad_int",
+        "negative_int_starts_with_dash",
+        "value_starts_with_dash",
+        "absolute_path_outside_root",
+        "relative_path_outside_root",
+        "missing_input_file",
+    ],
+)
+def test_bad_arguments_rejected_before_spawn(tmp_path: Path, case: str) -> None:
+    root = _work(tmp_path)
+    outside = _outside_cases(tmp_path)
+    extra = {
+        "unknown_flag": {"--bogus": "x"},
+        "bad_int": {"--limit": "abc"},
+        "negative_int_starts_with_dash": {"--limit": "-5"},
+        "value_starts_with_dash": {"--name": "--output=elsewhere"},
+        "absolute_path_outside_root": {"--input": outside["absolute"]},
+        "relative_path_outside_root": {"--input": outside["relative"]},
+        "missing_input_file": {"--input": str(root / "missing.json")},
+    }[case]
+    seen: list[list[str]] = []
+    args = {"--output": str(root / "out.json"), **extra}
+    env = _run(root, _child(WRITE_OUTPUT, seen), args=args)
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.result is None
+    assert env.meta.exit_code is None
+    assert seen == []
+
+
+def test_bad_arguments_on_unknown_log_level(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    env = _run(root, _child(WRITE_OUTPUT, seen), log_level="loud")
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert seen == []
+
+
+def test_symlink_escaping_work_root_rejected(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    (root / "link.json").symlink_to(outside)
+    seen: list[list[str]] = []
+    args = {"--input": str(root / "link.json"), "--output": str(root / "o.json")}
+    env = _run(root, _child(WRITE_OUTPUT, seen), args=args)
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert seen == []
+
+
+def test_nonzero_exit_is_command_failed_with_first_stderr_line(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    script = "import sys; print('boom', file=sys.stderr); print('later', file=sys.stderr); sys.exit(3)"
+    env = _run(root, _child(script), log_level="error")
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "command_failed"
+    assert env.meta.exit_code == 3
+    errors = _with_level(env, "error")
+    assert len(errors) == 1
+    assert errors[0].message == "boom"
+
+
+def test_exit_zero_without_output_is_command_failed(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    env = _run(root, _child("print('quiet')"))
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "command_failed"
+    assert env.meta.exit_code == 0
+    assert len(_with_level(env, "error")) == 1
+
+
+def test_injected_exception_is_internal(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+
+    async def explode(argv: list[str]) -> asyncio.subprocess.Process:
+        raise RuntimeError("injected")
+
+    env = _run(root, explode)
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "internal"
+    assert "injected" in env.error.message
+
+
+def test_stream_past_cap_gets_one_marker_and_result_survives(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    script = (
+        "import sys, pathlib; sys.stdout.write('x' * (5 * 1024 * 1024)); "
+        "a = sys.argv[1:]; pathlib.Path(a[a.index('--output') + 1]).write_text('{}')"
+    )
+    env = _run(root, _child(script), log_level="trace")
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.output_path == str((root / "out.json").resolve())
+    markers = [r for r in _with_level(env, "warn") if r.target == "mcp::python"]
+    assert len(markers) == 1
+    assert markers[0].fields == {"stream": "stdout"}
+    stdout_lines = [r for r in _with_level(env, "trace") if r.fields == {"stream": "stdout"}]
+    assert len(stdout_lines) == 1
+    assert len(stdout_lines[0].message) == MAX_STREAM_BYTES
+
+
+def test_killed_child_on_timeout_is_gone_from_process_table(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    pids: list[int] = []
+
+    async def sleeper(argv: list[str]) -> asyncio.subprocess.Process:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            "import time; time.sleep(600)",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        pids.append(proc.pid)
+        return proc
+
+    env = _run(root, sleeper, log_level="trace", timeout_s=0.5)
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "timeout"
+    assert env.meta.exit_code is None
+    assert len(_with_level(env, "warn")) == 1
+    assert _with_level(env, "error") == []
+    assert len(pids) == 1
+    with pytest.raises(ProcessLookupError):
+        os.kill(pids[0], 0)
+
+
+@pytest.mark.parametrize(
+    ("level", "present"),
+    [("error", False), ("warn", False), ("info", True), ("debug", True), ("trace", True)],
+)
+def test_server_info_line_follows_log_level(tmp_path: Path, level: str, present: bool) -> None:
+    root = _work(tmp_path)
+    env = _run(root, _child(WRITE_OUTPUT), log_level=level)
+    info = [r for r in env.log if r.target == "mcp::server" and r.level == "info"]
+    assert (len(info) == 1) is present
+
+
+@pytest.mark.parametrize("level", ["error", "warn", "info", "debug"])
+def test_python_trace_lines_dropped_below_trace(tmp_path: Path, level: str) -> None:
+    root = _work(tmp_path)
+    env = _run(root, _child(WRITE_OUTPUT), log_level=level)
+    assert [r for r in env.log if r.target == "mcp::python" and r.level == "trace"] == []
+
+
+def test_python_trace_lines_kept_at_trace(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    env = _run(root, _child(WRITE_OUTPUT), log_level="trace")
+    lines = [r for r in env.log if r.target == "mcp::python" and r.level == "trace"]
+    assert [r.message for r in lines] == ["wrote output"]
+    assert lines[0].fields == {"stream": "stdout"}
+
+
+def test_error_record_always_kept_at_error_level(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    env = _run(root, _child("import sys; print('bad', file=sys.stderr); sys.exit(1)"), log_level="error")
+    assert [r.message for r in env.log] == ["bad"]
