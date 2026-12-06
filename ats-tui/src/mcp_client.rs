@@ -168,7 +168,7 @@ mod tests {
 
         let mut command = Command::new("uv");
         command
-            .args(["run", "python", "-m", "src.mcp_server"])
+            .args(["run", "python", "mcp-server"])
             .current_dir(repo)
             .env("ATS_DB_PATH", &db);
         let client = McpClient::from_command(command)
