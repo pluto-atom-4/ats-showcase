@@ -3,9 +3,7 @@ use std::io;
 use std::path::Path;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use log::LevelFilter;
-
-use crate::config::DebugConfig;
+use log::{Level, LevelFilter};
 
 pub trait KeyLog {
     fn record(&mut self, key: &KeyEvent);
@@ -47,10 +45,9 @@ fn describe_modifiers(modifiers: KeyModifiers) -> String {
         .join("|")
 }
 
-/// Appends to `path` and installs the global logger; a file that fails to open installs nothing.
-pub fn install_file_logger(path: &Path) -> io::Result<()> {
+fn file_dispatch(path: &Path, level: LevelFilter) -> io::Result<fern::Dispatch> {
     let file = OpenOptions::new().create(true).append(true).open(path)?;
-    fern::Dispatch::new()
+    Ok(fern::Dispatch::new()
         .format(|out, message, record| {
             out.finish(format_args!(
                 "[{} {} {}] {}",
@@ -61,25 +58,40 @@ pub fn install_file_logger(path: &Path) -> io::Result<()> {
             ))
         })
         .level(LevelFilter::Off)
-        .level_for("ats_tui", LevelFilter::Debug)
-        .chain(file)
+        .level_for("ats_tui", level)
+        .chain(file))
+}
+
+/// Appends to `path` and installs the global logger; a file that fails to open installs nothing.
+pub fn install_file_logger(path: &Path, level: LevelFilter) -> io::Result<()> {
+    file_dispatch(path, level)?
         .apply()
         .map_err(io::Error::other)
 }
 
-/// Picks the key log for `[debug]`: a no-op unless `log_keys` is set and the file opens.
-pub fn for_config(debug: &DebugConfig, root: &Path) -> Box<dyn KeyLog> {
-    if !debug.log_keys {
-        return Box::new(NoKeyLog);
+fn logs_key_presses(level: LevelFilter) -> bool {
+    level >= LevelFilter::Debug
+}
+
+/// Picks the key log for `[log].level`: records only at debug and trace.
+pub fn for_level(level: LevelFilter) -> Box<dyn KeyLog> {
+    if logs_key_presses(level) {
+        Box::new(FileKeyLog)
+    } else {
+        Box::new(NoKeyLog)
     }
-    let path = debug.log_file(root);
-    match install_file_logger(&path) {
-        Ok(()) => Box::new(FileKeyLog),
-        Err(err) => {
-            eprintln!("warning: cannot open key log {}: {err}", path.display());
-            Box::new(NoKeyLog)
-        }
-    }
+}
+
+/// Writes one record from the MCP server; `target` is the bare envelope target.
+#[allow(dead_code)]
+pub fn write_record(level: Level, target: &str, message: &str, fields: &[(&str, &str)]) {
+    let target = record_target(target);
+    let fields: String = fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
+    log::log!(target: target.as_str(), level, "{message}{fields}");
+}
+
+fn record_target(bare: &str) -> String {
+    format!("ats_tui::{bare}")
 }
 
 #[cfg(test)]
@@ -172,14 +184,50 @@ mod tests {
     #[test]
     fn open_failure_returns_error_for_missing_dir_and_directory_path() {
         let dir = std::env::temp_dir();
-        assert!(install_file_logger(&dir).is_err());
+        assert!(install_file_logger(&dir, LevelFilter::Debug).is_err());
         let missing = dir.join("ats-tui-no-such-dir-keylog").join("keys.log");
-        assert!(install_file_logger(&missing).is_err());
-        let config = DebugConfig {
-            log_keys: true,
-            log_path: Some(missing.display().to_string()),
-        };
-        let _ = for_config(&config, &dir);
+        assert!(install_file_logger(&missing, LevelFilter::Debug).is_err());
+    }
+
+    #[test]
+    fn key_presses_logged_only_at_debug_or_trace() {
+        assert!(!logs_key_presses(LevelFilter::Off));
+        assert!(!logs_key_presses(LevelFilter::Error));
+        assert!(!logs_key_presses(LevelFilter::Warn));
+        assert!(!logs_key_presses(LevelFilter::Info));
+        assert!(logs_key_presses(LevelFilter::Debug));
+        assert!(logs_key_presses(LevelFilter::Trace));
+    }
+
+    #[test]
+    fn file_filter_passes_key_press_only_at_debug_or_trace() {
+        let dir = std::env::temp_dir().join(format!("ats-tui-keylog-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.log");
+        for (level, debug, trace) in [
+            (LevelFilter::Info, false, false),
+            (LevelFilter::Debug, true, false),
+            (LevelFilter::Trace, true, true),
+        ] {
+            let (_, logger) = file_dispatch(&path, level).unwrap().into_log();
+            let debug_meta = log::Metadata::builder()
+                .level(Level::Debug)
+                .target("ats_tui::app")
+                .build();
+            let trace_meta = log::Metadata::builder()
+                .level(Level::Trace)
+                .target("ats_tui::app")
+                .build();
+            assert_eq!(logger.enabled(&debug_meta), debug, "{level:?} debug");
+            assert_eq!(logger.enabled(&trace_meta), trace, "{level:?} trace");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn record_target_prefixes_bare_envelope_target() {
+        assert_eq!(record_target("mcp"), "ats_tui::mcp");
+        assert_eq!(record_target("mcp::python"), "ats_tui::mcp::python");
     }
 
     #[test]
@@ -187,7 +235,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ats-tui-keylog-on-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("keys.log");
-        install_file_logger(&path).unwrap();
+        install_file_logger(&path, LevelFilter::Debug).unwrap();
         let mut key_log = FileKeyLog;
         key_log.record(&KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT));
         let text = std::fs::read_to_string(&path).unwrap();
@@ -202,16 +250,22 @@ mod tests {
     }
 
     #[test]
-    fn log_keys_off_creates_no_file() {
-        let dir = std::env::temp_dir().join(format!("ats-tui-keylog-off-{}", std::process::id()));
+    fn info_level_key_logger_is_noop() {
+        let dir = std::env::temp_dir().join(format!("ats-tui-keylog-info-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("keys.log");
-        let config = DebugConfig {
-            log_keys: false,
-            log_path: Some(path.display().to_string()),
-        };
-        let _ = for_config(&config, &dir);
-        assert!(!path.exists());
+        let (_, logger) = file_dispatch(&path, LevelFilter::Info).unwrap().into_log();
+        let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+        let mut key_log = for_level(LevelFilter::Info);
+        key_log.record(&key);
+        logger.log(
+            &log::Record::builder()
+                .level(Level::Debug)
+                .target("ats_tui::app")
+                .args(format_args!("key {}", describe(&key)))
+                .build(),
+        );
+        assert!(!path.exists() || std::fs::read_to_string(&path).unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

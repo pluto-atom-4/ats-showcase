@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use app::{App, Command};
 use crossterm::event::{self, Event};
+use log::LevelFilter;
 use matcher::Matcher;
 use mcp_client::McpClient;
 use ratatui::DefaultTerminal;
@@ -100,6 +101,19 @@ fn load_startup_config(args: &[String]) -> Result<(config::Config, Vec<String>),
     Ok((config, message.into_iter().collect()))
 }
 
+/// Installs the file logger at `[log].level`; if the file cannot open, key logging stays off.
+fn start_logging(log: &config::LogConfig, root: &Path) -> Box<dyn keylog::KeyLog> {
+    let level: LevelFilter = log.level.parse().unwrap_or(LevelFilter::Info);
+    let path = log.log_file(root);
+    match keylog::install_file_logger(&path, level) {
+        Ok(()) => keylog::for_level(level),
+        Err(err) => {
+            eprintln!("warning: cannot open log {}: {err}", path.display());
+            Box::new(keylog::NoKeyLog)
+        }
+    }
+}
+
 fn build_matcher_with_startup(matcher_name: &str, startup: &mut Vec<String>) -> Box<dyn Matcher> {
     let (matcher, matcher_message) = matcher::build_matcher(matcher_name);
     startup.extend(matcher_message);
@@ -123,7 +137,7 @@ fn main() -> io::Result<()> {
     });
     let matcher = build_matcher_with_startup(&config.suggest.matcher, &mut startup);
     let help_key = config.keys.help;
-    let key_log = keylog::for_config(&config.debug, &repo_root());
+    let key_log = start_logging(&config.log, &repo_root());
     install_panic_hook();
     let runtime = Runtime::new()?;
     // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task.
