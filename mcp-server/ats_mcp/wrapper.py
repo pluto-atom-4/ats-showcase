@@ -17,7 +17,7 @@ MAX_STREAM_BYTES = 4 * 1024 * 1024
 DEFAULT_LOG_LEVEL: LogLevel = "info"
 OUTPUT_FLAG = "--output"
 
-FlagKind = Literal["int", "str", "input_path", "output_path"]
+FlagKind = Literal["int", "str", "bool", "input_path", "output_path", "output_dir"]
 Runner = Callable[[list[str]], Awaitable[asyncio.subprocess.Process]]
 
 _LEVEL_RANK: dict[str, int] = {"error": 0, "warn": 1, "info": 2, "debug": 3, "trace": 4}
@@ -79,38 +79,60 @@ def _resolve_under(value: str, root: Path) -> Path:
     return resolved
 
 
+def _flag_argv(flag: str, kind: FlagKind, value: str, root: Path) -> list[str]:
+    if kind == "int":
+        try:
+            int(value)
+        except ValueError:
+            raise _Rejected("bad_arguments", f"{flag} must be an integer") from None
+        return [flag, value]
+    if kind == "str":
+        return [flag, value]
+    if kind == "bool":
+        if value not in ("true", "false"):
+            raise _Rejected("bad_arguments", f"{flag} must be true or false")
+        # false emits nothing; a paired negative flag (e.g. --no-headless) carries the other state
+        return [flag] if value == "true" else []
+    path = _resolve_under(value, root)
+    if kind == "input_path" and not path.is_file():
+        raise _Rejected("bad_arguments", f"input file missing: {value}")
+    return [flag, str(path)]
+
+
 def _build_argv(
     module: str,
     args: Mapping[str, str],
     allowed: Mapping[str, FlagKind],
     root: Path,
-) -> tuple[list[str], Path]:
+) -> tuple[list[str], Path, bool]:
     argv = [module]
     output: Path | None = None
+    is_dir = False
     for flag, value in args.items():
         kind = allowed.get(flag)
         if kind is None:
             raise _Rejected("bad_arguments", f"unknown flag: {flag}")
         if value.startswith("-"):
             raise _Rejected("bad_arguments", f"value for {flag} starts with '-'")
-        if kind == "int":
-            try:
-                int(value)
-            except ValueError:
-                raise _Rejected("bad_arguments", f"{flag} must be an integer") from None
-            argv += [flag, value]
-        elif kind == "str":
-            argv += [flag, value]
-        else:
-            path = _resolve_under(value, root)
-            if kind == "input_path" and not path.is_file():
-                raise _Rejected("bad_arguments", f"input file missing: {value}")
-            if kind == "output_path":
-                output = path
-            argv += [flag, str(path)]
+        argv += _flag_argv(flag, kind, value, root)
+        if kind in ("output_path", "output_dir"):
+            output = _resolve_under(value, root)
+            is_dir = kind == "output_dir"
     if output is None:
         raise _Rejected("bad_arguments", f"{OUTPUT_FLAG} is required as output_path")
-    return argv, output
+    return argv, output, is_dir
+
+
+def _target(output: Path, is_dir: bool, output_name: str | None) -> Path:
+    if not is_dir:
+        if output_name is not None:
+            raise _Rejected("bad_arguments", "output_name needs an output_dir flag")
+        return output
+    if output_name is None:
+        raise _Rejected("bad_arguments", "output_name is required with output_dir")
+    if output_name in {"", ".", ".."} or Path(output_name).name != output_name:
+        raise _Rejected("bad_arguments", f"invalid output_name: {output_name}")
+    return output / output_name
 
 
 async def _capture(stream: asyncio.StreamReader) -> tuple[bytes, bool]:
@@ -197,6 +219,7 @@ async def run_tool(
     runner: Runner = _spawn_module,
     work_root: Path = DEFAULT_WORK_ROOT,
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    output_name: str | None = None,
 ) -> Envelope:
     """Run one allow-listed POC module and return its response envelope."""
     started = perf_counter()
@@ -204,7 +227,8 @@ async def run_tool(
     try:
         if log_level not in _LEVEL_RANK:
             raise _Rejected("bad_arguments", f"unknown log_level: {log_level}")
-        argv, output = _build_argv(module, args, allowed, work_root.resolve())
+        argv, base, is_dir = _build_argv(module, args, allowed, work_root.resolve())
+        output = _target(base, is_dir, output_name)
         records.append(_log("debug", "mcp::wrapper", "argv", argv=" ".join(argv)))
         run = await _execute(argv, runner, timeout_s)
     except _Rejected as exc:
