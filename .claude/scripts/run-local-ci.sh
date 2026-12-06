@@ -49,6 +49,9 @@ trap 'rm -rf "$LOG_DIR"' EXIT
 PRECOMMIT_LOG="$LOG_DIR/precommit.log"
 MYPY_LOG="$LOG_DIR/mypy.log"
 PYTEST_LOG="$LOG_DIR/pytest.log"
+MCP_RUFF_LOG="$LOG_DIR/mcp-ruff.log"
+MCP_MYPY_LOG="$LOG_DIR/mcp-mypy.log"
+MCP_PYTEST_LOG="$LOG_DIR/mcp-pytest.log"
 
 if [ "$RUN_TESTS" = true ]; then
     TOTAL_STEPS=4
@@ -153,6 +156,30 @@ if [ "$RUN_TESTS" = true ]; then
         fi
     fi
     echo "✅ All tests passed"
+    echo
+fi
+
+# mcp-server/ has its own CI (mcp-server.yml); check it only when this branch touched it
+if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- mcp-server/)" ]; then
+    echo "🧩 mcp-server/ changed: running mcp-server checks..."
+    if ! { uv run ruff format --check mcp-server && uv run ruff check mcp-server; } > "$MCP_RUFF_LOG" 2>&1; then
+        echo "❌ mcp-server ruff failed"
+        cat "$MCP_RUFF_LOG"
+        exit 1
+    fi
+    if ! uv run mypy mcp-server > "$MCP_MYPY_LOG" 2>&1; then
+        echo "❌ mcp-server mypy failed"
+        cat "$MCP_MYPY_LOG"
+        exit 1
+    fi
+    if [ "$RUN_TESTS" = true ]; then
+        if ! uv run pytest mcp-server/tests -v > "$MCP_PYTEST_LOG" 2>&1; then
+            echo "❌ mcp-server tests failed"
+            cat "$MCP_PYTEST_LOG"
+            exit 1
+        fi
+    fi
+    echo "✅ mcp-server checks passed"
     echo
 fi
 
