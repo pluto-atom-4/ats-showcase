@@ -5,25 +5,70 @@ use crate::keylog::{KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
 
-const USAGE_HINT: &str = "usage: stats | query <keyword> [min_score]";
+const USAGE_HINT: &str =
+    "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor";
+const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor";
 const WAITING_HINT: &str = "[waiting...]";
 const FLOATING_PAGE: i16 = 10;
+const COMMAND_WORDS: [&str; 5] = [
+    "stats",
+    "query",
+    "crawl_list",
+    "crawl_details",
+    "batch_processor",
+];
 
+// Stub variant fields are read only by the main.rs stubs until #1243 wires dispatch.
+#[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Stats,
     Query { keyword: String, min_score: i64 },
+    CrawlList { args: Vec<String> },
+    CrawlDetails { args: Vec<String> },
+    BatchProcessor { args: Vec<String> },
     Usage,
 }
 
 pub fn parse_command(input: &str) -> Command {
-    let mut parts = input.split_whitespace();
+    let Some(rest) = input.trim_start().strip_prefix('/') else {
+        return Command::Usage;
+    };
+    let mut parts = rest.split_whitespace();
     let word = parts.next().map(str::to_ascii_lowercase);
+    let args: Vec<&str> = parts.collect();
     match word.as_deref() {
-        Some("stats") if parts.next().is_none() => Command::Stats,
-        Some("query") => parse_query(&parts.collect::<Vec<_>>()),
+        Some("stats") if args.is_empty() => Command::Stats,
+        Some("query") => parse_query(&args),
+        Some("crawl_list") => Command::CrawlList { args: owned(&args) },
+        Some("crawl_details") => Command::CrawlDetails { args: owned(&args) },
+        Some("batch_processor") => Command::BatchProcessor { args: owned(&args) },
         _ => Command::Usage,
     }
+}
+
+fn unknown_word(input: &str) -> Option<String> {
+    let word = input
+        .trim_start()
+        .strip_prefix('/')?
+        .split_whitespace()
+        .next()?
+        .to_ascii_lowercase();
+    (!COMMAND_WORDS.contains(&word.as_str())).then_some(word)
+}
+
+fn non_command_reply(line: &str) -> &'static str {
+    match unknown_word(line) {
+        Some(word) => {
+            log::warn!("unknown command word `{word}`");
+            UNKNOWN_HINT
+        }
+        None => USAGE_HINT,
+    }
+}
+
+fn owned(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_owned()).collect()
 }
 
 fn parse_query(args: &[&str]) -> Command {
@@ -84,8 +129,11 @@ fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
         .join("/");
     format!(
         "Commands:\n\
-stats\n\
-query <keyword> [min_score]\n\
+/stats\n\
+/query <keyword> [min_score]\n\
+/crawl_list\n\
+/crawl_details\n\
+/batch_processor\n\
 Keys:\n\
 Enter submit (prompt focused)\n\
 Tab accept suggestion (list open)\n\
@@ -139,7 +187,10 @@ impl Default for App {
             should_quit: false,
             pending: None,
             busy: false,
-            candidates: vec!["stats".to_owned(), "query".to_owned()],
+            candidates: COMMAND_WORDS
+                .iter()
+                .map(|word| (*word).to_owned())
+                .collect(),
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
@@ -274,12 +325,12 @@ impl App {
 
     /// Recomputes the suggestion list from the prompt; an empty prompt or no match hides it.
     pub fn refresh_suggestions(&mut self) {
-        let matches = self.matcher.rank(&self.prompt, &self.candidates);
-        self.suggestions =
-            (!self.prompt.is_empty() && !matches.is_empty()).then_some(Suggestions {
-                matches,
-                selected: 0,
-            });
+        let needle = self.prompt.strip_prefix('/').unwrap_or(&self.prompt);
+        let matches = self.matcher.rank(needle, &self.candidates);
+        self.suggestions = (!needle.is_empty() && !matches.is_empty()).then_some(Suggestions {
+            matches,
+            selected: 0,
+        });
     }
 
     fn move_selection(&mut self, step: isize) {
@@ -293,7 +344,7 @@ impl App {
     fn accept_suggestion(&mut self) {
         if let Some(list) = self.suggestions.take() {
             if let Some(m) = list.matches.get(list.selected) {
-                self.prompt = self.candidates[m.index].clone();
+                self.prompt = format!("/{}", self.candidates[m.index]);
             }
         }
     }
@@ -332,7 +383,7 @@ impl App {
         self.response.push(format!("> {line}"));
         let command = parse_command(&line);
         if command == Command::Usage {
-            self.response.push(USAGE_HINT.to_owned());
+            self.response.push(non_command_reply(&line).to_owned());
         } else {
             self.response.push(WAITING_HINT.to_owned());
             self.busy = true;
@@ -553,15 +604,15 @@ mod tests {
 
     #[test]
     fn parse_stats_is_case_insensitive_and_trimmed() {
-        assert_eq!(parse_command("stats"), Command::Stats);
-        assert_eq!(parse_command("  STATS  "), Command::Stats);
-        assert_eq!(parse_command("Stats"), Command::Stats);
+        assert_eq!(parse_command("/stats"), Command::Stats);
+        assert_eq!(parse_command("  /STATS  "), Command::Stats);
+        assert_eq!(parse_command("/Stats"), Command::Stats);
     }
 
     #[test]
     fn parse_query_defaults_min_score_to_zero() {
         assert_eq!(
-            parse_command("query python"),
+            parse_command("/query python"),
             Command::Query {
                 keyword: "python".to_owned(),
                 min_score: 0
@@ -572,7 +623,7 @@ mod tests {
     #[test]
     fn parse_query_reads_min_score() {
         assert_eq!(
-            parse_command("QUERY  rust   75 "),
+            parse_command("/QUERY  rust   75 "),
             Command::Query {
                 keyword: "rust".to_owned(),
                 min_score: 75
@@ -582,29 +633,73 @@ mod tests {
 
     #[test]
     fn parse_query_rejects_bad_arguments() {
-        assert_eq!(parse_command("query"), Command::Usage);
-        assert_eq!(parse_command("query python abc"), Command::Usage);
-        assert_eq!(parse_command("query python -5"), Command::Usage);
-        assert_eq!(parse_command("query python 5 extra"), Command::Usage);
+        assert_eq!(parse_command("/query"), Command::Usage);
+        assert_eq!(parse_command("/query python abc"), Command::Usage);
+        assert_eq!(parse_command("/query python -5"), Command::Usage);
+        assert_eq!(parse_command("/query python 5 extra"), Command::Usage);
+    }
+
+    #[test]
+    fn parse_crawl_commands_carry_prompt_args() {
+        assert_eq!(
+            parse_command("/crawl_list --company CarbonRobotics"),
+            Command::CrawlList {
+                args: vec!["--company".to_owned(), "CarbonRobotics".to_owned()]
+            }
+        );
+        assert_eq!(
+            parse_command("/crawl_details --input data/work/a.json --max-jobs 5"),
+            Command::CrawlDetails {
+                args: vec![
+                    "--input".to_owned(),
+                    "data/work/a.json".to_owned(),
+                    "--max-jobs".to_owned(),
+                    "5".to_owned(),
+                ]
+            }
+        );
+        assert_eq!(
+            parse_command("/BATCH_PROCESSOR --input-path x.json"),
+            Command::BatchProcessor {
+                args: vec!["--input-path".to_owned(), "x.json".to_owned()]
+            }
+        );
+    }
+
+    #[test]
+    fn parse_line_without_slash_is_usage() {
+        assert_eq!(parse_command("stats"), Command::Usage);
+        assert_eq!(parse_command("query python"), Command::Usage);
+        assert_eq!(parse_command("crawl_list --company X"), Command::Usage);
     }
 
     #[test]
     fn parse_unknown_and_empty_input_is_usage() {
         assert_eq!(parse_command(""), Command::Usage);
         assert_eq!(parse_command("   "), Command::Usage);
-        assert_eq!(parse_command("stats now"), Command::Usage);
-        assert_eq!(parse_command("assess cv.json"), Command::Usage);
+        assert_eq!(parse_command("/"), Command::Usage);
+        assert_eq!(parse_command("/stats now"), Command::Usage);
+        assert_eq!(parse_command("/assess cv.json"), Command::Usage);
+    }
+
+    #[test]
+    fn unknown_word_is_reported_only_after_slash() {
+        assert_eq!(unknown_word("/bogus x"), Some("bogus".to_owned()));
+        assert_eq!(unknown_word("/STATS"), None);
+        assert_eq!(unknown_word("bogus"), None);
+        assert_eq!(unknown_word("/"), None);
+        assert_eq!(unknown_word("/stats now"), None);
     }
 
     #[test]
     fn enter_in_prompt_queues_command_and_clears_prompt() {
         let mut app = App::default();
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.prompt, "");
         assert_eq!(
             app.response,
-            vec!["> stats".to_owned(), WAITING_HINT.to_owned()]
+            vec!["> /stats".to_owned(), WAITING_HINT.to_owned()]
         );
         assert_eq!(app.take_pending(), Some(Command::Stats));
         assert_eq!(app.take_pending(), None);
@@ -613,31 +708,31 @@ mod tests {
     #[test]
     fn enter_while_busy_does_not_queue_second_command() {
         let mut app = App::default();
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Stats));
 
-        type_line(&mut app, "query python");
+        type_line(&mut app, "/query python");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), None);
-        assert_eq!(app.prompt, "query python");
+        assert_eq!(app.prompt, "/query python");
         assert_eq!(
             app.response,
-            vec!["> stats".to_owned(), WAITING_HINT.to_owned()]
+            vec!["> /stats".to_owned(), WAITING_HINT.to_owned()]
         );
     }
 
     #[test]
     fn finish_call_replaces_marker_appends_lines_and_clears_busy() {
         let mut app = App::default();
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         app.finish_call(Ok("jobs: 3\navg: 80".to_owned()));
         assert!(!app.busy);
         assert_eq!(
             app.response,
             vec![
-                "> stats".to_owned(),
+                "> /stats".to_owned(),
                 "jobs: 3".to_owned(),
                 "avg: 80".to_owned()
             ]
@@ -647,32 +742,44 @@ mod tests {
     #[test]
     fn finish_call_error_replaces_marker_and_accepts_next_enter() {
         let mut app = App::default();
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         app.finish_call(Err("boom".to_owned()));
         assert_eq!(
             app.response,
-            vec!["> stats".to_owned(), "error: boom".to_owned()]
+            vec!["> /stats".to_owned(), "error: boom".to_owned()]
         );
 
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Stats));
     }
 
     #[test]
-    fn enter_with_unknown_input_shows_usage_hint() {
+    fn enter_with_bare_word_shows_usage_hint() {
         let mut app = App::default();
         type_line(&mut app, "bogus");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(
             app.response,
-            vec![
-                "> bogus".to_owned(),
-                "usage: stats | query <keyword> [min_score]".to_owned()
-            ]
+            vec!["> bogus".to_owned(), USAGE_HINT.to_owned()]
         );
         assert_eq!(app.take_pending(), Some(Command::Usage));
+    }
+
+    #[test]
+    fn enter_with_unknown_slash_word_shows_error_listing_commands() {
+        let mut app = App::default();
+        type_line(&mut app, "/bogus");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(
+            app.response,
+            vec!["> /bogus".to_owned(), UNKNOWN_HINT.to_owned()]
+        );
+        assert!(UNKNOWN_HINT.contains("/stats"));
+        assert!(UNKNOWN_HINT.contains("/batch_processor"));
+        assert_eq!(app.take_pending(), Some(Command::Usage));
+        assert!(!app.busy);
     }
 
     #[test]
@@ -773,9 +880,9 @@ mod tests {
     #[test]
     fn tab_fills_prompt_without_submitting_and_closes_list() {
         let mut app = App::default();
-        type_line(&mut app, "qu");
+        type_line(&mut app, "/qu");
         app.handle_key(press(KeyCode::Tab));
-        assert_eq!(app.prompt, "query");
+        assert_eq!(app.prompt, "/query");
         assert!(app.suggestions.is_none());
         assert_eq!(app.take_pending(), None);
         assert!(app.response.is_empty());
@@ -792,21 +899,24 @@ mod tests {
     #[test]
     fn list_reopens_on_next_keystroke_after_tab() {
         let mut app = App::default();
-        type_line(&mut app, "qu");
+        type_line(&mut app, "/qu");
         app.handle_key(press(KeyCode::Tab));
         assert!(app.suggestions.is_none());
         app.handle_key(press(KeyCode::Backspace));
-        assert_eq!(app.prompt, "quer");
+        assert_eq!(app.prompt, "/quer");
         assert!(app.suggestions.is_some());
     }
 
     #[test]
     fn enter_submits_prompt_as_typed_not_suggestion() {
         let mut app = App::default();
-        type_line(&mut app, "qu");
+        type_line(&mut app, "/qu");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Usage));
-        assert_eq!(app.response, vec!["> qu".to_owned(), USAGE_HINT.to_owned()]);
+        assert_eq!(
+            app.response,
+            vec!["> /qu".to_owned(), UNKNOWN_HINT.to_owned()]
+        );
         assert!(app.suggestions.is_none());
     }
 
@@ -827,7 +937,7 @@ mod tests {
             candidates: vec!["stats".to_owned(), "stash".to_owned()],
             ..App::default()
         };
-        type_line(&mut app, "st");
+        type_line(&mut app, "/st");
         assert_eq!(selected(&app), Some(0));
         app.handle_key(press(KeyCode::Up));
         assert_eq!(selected(&app), Some(0));
@@ -1039,17 +1149,17 @@ mod tests {
     #[test]
     fn rebound_alt_enter_opens_help_without_submitting() {
         let mut app = app_with_help("alt+enter");
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
         assert!(app.floating.is_some());
-        assert_eq!(app.prompt, "stats");
+        assert_eq!(app.prompt, "/stats");
         assert_eq!(app.take_pending(), None);
     }
 
     #[test]
     fn plain_enter_still_submits_when_alt_enter_rebound() {
         let mut app = app_with_help("alt+enter");
-        type_line(&mut app, "stats");
+        type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Stats));
     }
