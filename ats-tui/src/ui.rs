@@ -656,4 +656,115 @@ panes = [
             "{right}"
         );
     }
+
+    use crate::mcp_envelope::{EnvelopeError, EnvelopeResult, LogRecord};
+
+    fn success_envelope(output_path: Option<&str>, log: Vec<LogRecord>) -> Envelope {
+        Envelope {
+            schema_version: 1,
+            ok: true,
+            result: Some(EnvelopeResult {
+                summary: Some("3 jobs found".to_string()),
+                output_path: output_path.map(str::to_string),
+            }),
+            error: None,
+            log,
+        }
+    }
+
+    fn record(level: &str, target: &str, message: &str) -> LogRecord {
+        LogRecord {
+            level: level.to_string(),
+            target: target.to_string(),
+            message: message.to_string(),
+            fields: None,
+        }
+    }
+
+    fn python_log() -> Vec<LogRecord> {
+        vec![
+            record("INFO", "mcp::python", "started"),
+            record("WARN", "ats.search", "other"),
+        ]
+    }
+
+    fn line_texts(lines: &[Line<'_>]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn render_envelope_success_shows_summary_and_output_path() {
+        let env = success_envelope(Some("/tmp/out.json"), vec![]);
+        let lines = render_envelope(&env, false);
+        assert_eq!(
+            line_texts(&lines),
+            ["3 jobs found", "output: /tmp/out.json"]
+        );
+    }
+
+    #[test]
+    fn render_envelope_success_without_output_path_omits_line() {
+        let env = success_envelope(None, vec![]);
+        let lines = render_envelope(&env, false);
+        assert_eq!(line_texts(&lines), ["3 jobs found"]);
+    }
+
+    #[test]
+    fn render_envelope_error_shows_single_line() {
+        let env = Envelope {
+            schema_version: 1,
+            ok: false,
+            result: None,
+            error: Some(EnvelopeError {
+                code: Some("E_TIMEOUT".to_string()),
+                message: Some("backend timed out".to_string()),
+            }),
+            log: vec![],
+        };
+        let lines = render_envelope(&env, false);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(line_texts(&lines), ["error [E_TIMEOUT]: backend timed out"]);
+    }
+
+    #[test]
+    fn render_envelope_hides_python_lines_without_show_python() {
+        let env = success_envelope(None, python_log());
+        let lines = render_envelope(&env, false);
+        assert_eq!(line_texts(&lines), ["3 jobs found"]);
+    }
+
+    #[test]
+    fn render_envelope_shows_python_lines_with_show_python() {
+        let env = success_envelope(None, python_log());
+        let lines = render_envelope(&env, true);
+        let texts = line_texts(&lines);
+        assert_eq!(texts, ["3 jobs found", "[INFO] started"]);
+        assert!(!texts.iter().any(|text| text.contains("other")));
+    }
+
+    #[test]
+    fn envelope_render_toggles_python_lines_with_show_python() {
+        let env = success_envelope(None, python_log());
+        let draw_lines = |show_python: bool| -> String {
+            let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+            terminal
+                .draw(|frame| {
+                    let paragraph = Paragraph::new(render_envelope(&env, show_python));
+                    frame.render_widget(paragraph, frame.area());
+                })
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            (0..6).map(|y| row_text(buffer, y)).collect()
+        };
+        assert!(!draw_lines(false).contains("[INFO] started"));
+        assert!(draw_lines(true).contains("[INFO] started"));
+    }
 }
