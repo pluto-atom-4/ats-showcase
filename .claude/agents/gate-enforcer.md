@@ -92,7 +92,7 @@ fi
 
 **Waiting:** Only through `ci-watch.sh`. No hand-written sleep or `until` loops. The main thread may instead run the script in the background and re-invoke this agent once it ends.
 
-**Local pre-commit parity:** git-dependent hooks (for example `detect-secrets`, which compares against line numbers in the index) cannot run in a `git archive` copy, which has no `.git`. Reviewers run `pre-commit run --files <changed files>` in a git worktree or clone of the PR branch (`git worktree add <scratchpad>/r<round>-<PR> FETCH_HEAD`), so these hooks fail locally before CI does.
+**Local pre-commit parity:** git-dependent hooks (for example `detect-secrets`, which compares against line numbers in the index) cannot run in a `git archive` copy, which has no `.git`. Reviewers run `pre-commit run --files <changed files>` in the per-issue review worktree the orchestrator creates (`<scratchpad>/loop/issue-<N>/review`), so these hooks fail locally before CI does.
 
 ---
 

@@ -28,7 +28,7 @@ Apply the approved single-issue plan to purge identified dead code and documenta
 3. If any step fails, fix it within scope or report the failure. Never report done with failing checks.
 
 ## WORKTREE AND REPORT
-The orchestrator registers and locks your worktree so it can be cleaned up safely after the merge (`cleanup-git-worktree.sh --issue <N>`).
-- Put these four facts in the first lines of your final report: your worktree path, your feature branch, the `worktree-agent-*` branch the harness created, and the PR number.
+The harness creates your worktree; the orchestrator locks and registers it, and it is removed after the merge only with the user's OK.
+- Put these four facts in the first lines of your final report: your worktree path, your feature branch, the `worktree-agent-*` branch the harness created, and the PR number (write `none` and say why if you opened no PR).
 - Never run `git worktree add`, `remove`, `prune`, `lock` or `unlock`, and never create another worktree.
-- Never create, edit or delete files under `.claude/loop/` (the cleanup registry).
+- Never create, edit or delete files in the main repo's `.claude/loop/` (the cleanup registry), and never run the cleanup script.
