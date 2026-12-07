@@ -8,6 +8,7 @@ use ratatui::Frame;
 
 use crate::app::{App, FloatingWindow, Focus, PANES};
 use crate::config::{Cell, Direction, LayoutSection, Node};
+use crate::mcp_envelope::Envelope;
 
 const NARROW_WIDTH: u16 = 80;
 const NARROW_PANES: [(&str, u16); 3] = [("prompt", 40), ("response", 40), ("sessions", 20)];
@@ -130,6 +131,34 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
         // ids must match PANES entries; an unknown id renders blank
         _ => Paragraph::new(""),
     }
+}
+
+#[allow(dead_code)] // removed by #1247, which adds the caller
+pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if env.ok {
+        if let Some(result) = &env.result {
+            if let Some(summary) = &result.summary {
+                lines.push(Line::from(summary.clone()));
+            }
+            if let Some(path) = &result.output_path {
+                lines.push(Line::from(format!("output: {path}")));
+            }
+        }
+    } else if let Some(error) = &env.error {
+        let code = error.code.as_deref().unwrap_or("error");
+        let message = error.message.as_deref().unwrap_or("(no message)");
+        lines.push(Line::from(format!("error [{code}]: {message}")));
+    }
+    if show_python {
+        lines.extend(
+            env.log
+                .iter()
+                .filter(|r| r.target == "mcp::python")
+                .map(|r| Line::from(format!("[{}] {}", r.level, r.message))),
+        );
+    }
+    lines
 }
 
 // The input line comes first so list rows that overflow the pane are clipped, never the input.
