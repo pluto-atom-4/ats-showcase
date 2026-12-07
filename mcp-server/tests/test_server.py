@@ -81,7 +81,22 @@ def test_query_jobs_empty_db_returns_empty(db_path: Path) -> None:
     assert server.query_jobs("python") == []
 
 
-def test_exposes_only_read_only_tools() -> None:
+def test_lists_all_five_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
-    assert sorted(t.name for t in tools) == ["get_stats", "query_jobs"]
+    assert sorted(t.name for t in tools) == [
+        "batch_processor",
+        "crawl_details",
+        "crawl_list",
+        "get_stats",
+        "query_jobs",
+    ]
+
+
+def test_log_level_exposed_only_on_crawl_tools() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+
+    for name in ("crawl_list", "crawl_details", "batch_processor"):
+        assert "log_level" in tools[name].input_schema["properties"]
+    for name in ("query_jobs", "get_stats"):
+        assert "log_level" not in tools[name].input_schema["properties"]

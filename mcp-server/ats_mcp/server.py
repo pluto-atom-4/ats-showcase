@@ -3,12 +3,16 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from ats_mcp import tools
 from src.storage.assessment_store import AssessmentStore
 
 DB_PATH_ENV = "ATS_DB_PATH"
 DEFAULT_DB_PATH = "data/ats_playground.db"
 
 mcp = MCPServer("ats-showcase")
+mcp.tool()(tools.crawl_list)
+mcp.tool()(tools.crawl_details)
+mcp.tool()(tools.batch_processor)
 
 
 def _db_path() -> str:
