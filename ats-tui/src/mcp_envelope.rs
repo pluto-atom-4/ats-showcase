@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -9,6 +7,8 @@ const SUPPORTED_SCHEMA_VERSION: u64 = 1;
 
 #[derive(Debug, Deserialize)]
 pub struct Envelope {
+    // version is checked on the raw Value in parse_envelope; field kept for the schema
+    #[allow(dead_code)]
     pub schema_version: u64,
     pub ok: bool,
     #[serde(default)]
@@ -40,6 +40,8 @@ pub struct LogRecord {
     pub level: String,
     pub target: String,
     pub message: String,
+    // not surfaced yet; kept so the schema round-trips
+    #[allow(dead_code)]
     #[serde(default)]
     pub fields: Option<HashMap<String, Value>>,
 }

@@ -151,6 +151,7 @@ fn main() -> io::Result<()> {
         ..App::default()
     }
     .with_focus_keys(&config.keys)
+    .with_show_python(config.log.level.eq_ignore_ascii_case("trace"))
     .with_layout(config.into_layout())
     .with_help_key(help_key)
     .with_key_log(key_log);

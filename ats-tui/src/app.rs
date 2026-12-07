@@ -1,9 +1,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
-use crate::keylog::{KeyLog, NoKeyLog};
+use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
+use crate::ui::render_envelope;
 
 const USAGE_HINT: &str =
     "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor";
@@ -172,6 +173,8 @@ pub struct App {
     pub help_key: Chord,
     pub focus_keys: Vec<(Chord, Focus)>,
     pub key_log: Box<dyn KeyLog>,
+    pub in_flight: Option<&'static str>,
+    pub show_python: bool,
 }
 
 impl Default for App {
@@ -196,6 +199,8 @@ impl Default for App {
             help_key: Chord::DEFAULT_HELP,
             focus_keys: focus_table(&KeysConfig::default()),
             key_log: Box::new(NoKeyLog),
+            in_flight: None,
+            show_python: false,
         }
     }
 }
@@ -206,6 +211,11 @@ impl App {
         leaf_ids(&layout.panes, &mut visible);
         self.visible = visible;
         self.layout = layout;
+        self
+    }
+
+    pub fn with_show_python(mut self, show_python: bool) -> Self {
+        self.show_python = show_python;
         self
     }
 
@@ -369,10 +379,39 @@ impl App {
             self.response.pop();
         }
         self.busy = false;
-        match outcome {
-            Ok(text) => self.response.extend(text.lines().map(str::to_owned)),
-            Err(e) => self.response.push(format!("error: {e}")),
+        let tool = self.in_flight.take();
+        match (tool, outcome) {
+            (Some(tool), Ok(text)) if is_envelope_tool(tool) => self.apply_envelope(tool, &text),
+            (Some(tool), Err(e)) if is_envelope_tool(tool) => self.push_error(tool, &e),
+            (tool, Ok(text)) => {
+                self.response.extend(text.lines().map(str::to_owned));
+                log_outcome(tool, "ok");
+            }
+            (tool, Err(e)) => {
+                self.response.push(format!("error: {e}"));
+                log_outcome(tool, "error");
+            }
         }
+    }
+
+    fn apply_envelope(&mut self, tool: &str, text: &str) {
+        match crate::mcp_envelope::parse_envelope(text) {
+            Ok(env) => {
+                for record in &env.log {
+                    // Unknown server levels still reach the file rather than being dropped.
+                    let level = record.level.parse().unwrap_or(log::Level::Info);
+                    write_record(level, &record.target, &record.message, &[]);
+                }
+                let lines = render_envelope(&env, self.show_python);
+                self.response.extend(lines.iter().map(ToString::to_string));
+            }
+            Err(e) => self.push_error(tool, &e),
+        }
+    }
+
+    fn push_error(&mut self, tool: &str, message: &str) {
+        self.response.push(format!("error: {message}"));
+        write_record(log::Level::Error, "mcp", tool, &[("outcome", "error")]);
     }
 
     fn submit(&mut self) {
@@ -385,8 +424,30 @@ impl App {
         } else {
             self.response.push(WAITING_HINT.to_owned());
             self.busy = true;
+            self.in_flight = tool_name(&command);
         }
         self.pending = Some(command);
+    }
+}
+
+fn tool_name(command: &Command) -> Option<&'static str> {
+    match command {
+        Command::Usage => None,
+        Command::Stats => Some("get_stats"),
+        Command::Query { .. } => Some("query_jobs"),
+        Command::CrawlList { .. } => Some("crawl_list"),
+        Command::CrawlDetails { .. } => Some("crawl_details"),
+        Command::BatchProcessor { .. } => Some("batch_processor"),
+    }
+}
+
+fn is_envelope_tool(tool: &str) -> bool {
+    matches!(tool, "crawl_list" | "crawl_details" | "batch_processor")
+}
+
+fn log_outcome(tool: Option<&str>, outcome: &str) {
+    if let Some(tool) = tool {
+        write_record(log::Level::Info, "mcp", tool, &[("outcome", outcome)]);
     }
 }
 
@@ -751,6 +812,116 @@ mod tests {
         type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Stats));
+    }
+
+    fn start_call(app: &mut App, line: &str) {
+        type_line(app, line);
+        app.handle_key(press(KeyCode::Enter));
+    }
+
+    fn envelope_error(code: &str, message: &str) -> String {
+        format!(
+            r#"{{"schema_version": 1, "ok": false, "result": null,
+                "error": {{"code": "{code}", "message": "{message}"}}, "log": []}}"#
+        )
+    }
+
+    #[test]
+    fn running_crawl_call_sets_busy_and_in_flight_and_ignores_second_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list");
+        assert!(app.busy);
+        assert_eq!(app.in_flight, Some("crawl_list"));
+        assert_eq!(
+            app.take_pending(),
+            Some(Command::CrawlList { args: vec![] })
+        );
+
+        start_call(&mut app, "/stats");
+        assert_eq!(app.take_pending(), None);
+        assert_eq!(app.prompt, "/stats");
+        assert_eq!(app.in_flight, Some("crawl_list"));
+        assert_eq!(app.response.last().map(String::as_str), Some(WAITING_HINT));
+    }
+
+    fn assert_error_code_shows_and_recovers(code: &str) {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(envelope_error(code, "boom")));
+        assert_eq!(
+            app.response,
+            vec!["> /crawl_list".to_owned(), format!("error [{code}]: boom"),]
+        );
+        assert!(!app.busy);
+
+        start_call(&mut app, "/stats");
+        assert_eq!(app.take_pending(), Some(Command::Stats));
+    }
+
+    #[test]
+    fn envelope_error_bad_arguments_shows_line_and_recovers() {
+        assert_error_code_shows_and_recovers("bad_arguments");
+    }
+
+    #[test]
+    fn envelope_error_command_failed_shows_line_and_recovers() {
+        assert_error_code_shows_and_recovers("command_failed");
+    }
+
+    #[test]
+    fn envelope_error_internal_shows_line_and_recovers() {
+        assert_error_code_shows_and_recovers("internal");
+    }
+
+    #[test]
+    fn malformed_envelope_shows_error_and_clears_busy() {
+        let mut app = App::default();
+        start_call(&mut app, "/batch_processor");
+        app.finish_call(Ok("not json".to_owned()));
+        assert!(!app.busy);
+        assert_eq!(app.in_flight, None);
+        let last = app.response.last().expect("error line");
+        assert!(last.starts_with("error: invalid envelope JSON"), "{last}");
+    }
+
+    #[test]
+    fn stats_ok_pane_text_is_unchanged_and_clears_in_flight() {
+        let mut app = App::default();
+        start_call(&mut app, "/stats");
+        assert_eq!(app.in_flight, Some("get_stats"));
+        app.finish_call(Ok("jobs: 3\navg: 80".to_owned()));
+        assert!(!app.busy);
+        assert_eq!(app.in_flight, None);
+        assert_eq!(
+            app.response,
+            vec![
+                "> /stats".to_owned(),
+                "jobs: 3".to_owned(),
+                "avg: 80".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn envelope_python_log_lines_show_only_with_show_python() {
+        let text = r#"{"schema_version": 1, "ok": true,
+            "result": {"summary": "done", "output_path": null}, "error": null,
+            "log": [{"level": "TRACE", "target": "mcp::python",
+                     "message": "solve step", "fields": null}]}"#;
+
+        let mut hidden = App::default();
+        start_call(&mut hidden, "/crawl_details");
+        hidden.finish_call(Ok(text.to_owned()));
+        assert_eq!(hidden.response, vec!["> /crawl_details", "done"]);
+
+        let mut shown = App::default().with_show_python(true);
+        start_call(&mut shown, "/crawl_details");
+        shown.finish_call(Ok(text.to_owned()));
+        assert_eq!(
+            shown.response,
+            vec!["> /crawl_details", "done", "[TRACE] solve step"]
+        );
     }
 
     #[test]
