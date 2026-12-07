@@ -3,6 +3,7 @@ mod config;
 mod keylog;
 mod matcher;
 mod mcp_client;
+mod mcp_envelope;
 mod suggest;
 mod ui;
 
