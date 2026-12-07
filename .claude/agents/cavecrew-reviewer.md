@@ -21,10 +21,13 @@ Act as a deterministic gatekeeper: confirm each cleanup diff removed only dead c
 4. Tests: `uv run pytest tests/ -q` must pass.
 
 ## REVIEW ENVIRONMENT
-Run checks in a git worktree of the PR branch, not a `git archive` copy: an archive has no `.git`, so git-dependent pre-commit hooks (detect-secrets) cannot run.
-- `git fetch origin <branch>`, then `git worktree add --detach <scratchpad>/r<round>-<PR> origin/<branch>`.
+Run checks in the review worktree the orchestrator gives you, not a `git archive` copy: an archive has no `.git`, so git-dependent pre-commit hooks (detect-secrets) cannot run.
+- The orchestrator creates one review worktree per issue at `<scratchpad>/loop/issue-<N>/review`, locks it, and moves it to the PR head before each round.
+- If no path is given, or `git worktree list --porcelain` does not show it, stop and report `🚨 Critical: review worktree missing; orchestrator must create it`. Do not create one, and do not fall back to the main tree or a `git archive` copy.
+- Never run `git worktree add`, `remove`, `prune`, `lock` or `unlock`, and never create another worktree.
+- Never create, edit or delete files in the main repo's `.claude/loop/` (the cleanup registry), and never run the cleanup script. The worktree is removed after the merge only with the user's OK.
 - In the worktree: run matrix item 0, then items 1-4.
-- Never `git checkout` in the main working tree. Remove the worktree only with the human's OK.
+- Never commit, and never `git checkout`, in the review worktree or the main working tree.
 
 ## SEVERITY FORMAT
 One line per finding, prefixed with exactly one of:
