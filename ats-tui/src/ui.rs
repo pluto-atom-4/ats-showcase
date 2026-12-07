@@ -133,7 +133,6 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
     }
 }
 
-#[allow(dead_code)] // removed by #1247, which adds the caller
 pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if env.ok {

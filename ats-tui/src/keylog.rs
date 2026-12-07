@@ -83,11 +83,14 @@ pub fn for_level(level: LevelFilter) -> Box<dyn KeyLog> {
 }
 
 /// Writes one record from the MCP server; `target` is the bare envelope target.
-#[allow(dead_code)]
 pub fn write_record(level: Level, target: &str, message: &str, fields: &[(&str, &str)]) {
-    let target = record_target(target);
+    let (target, line) = record_line(target, message, fields);
+    log::log!(target: target.as_str(), level, "{line}");
+}
+
+fn record_line(bare: &str, message: &str, fields: &[(&str, &str)]) -> (String, String) {
     let fields: String = fields.iter().map(|(k, v)| format!(" {k}={v}")).collect();
-    log::log!(target: target.as_str(), level, "{message}{fields}");
+    (record_target(bare), format!("{message}{fields}"))
 }
 
 fn record_target(bare: &str) -> String {
@@ -221,6 +224,60 @@ mod tests {
             assert_eq!(logger.enabled(&debug_meta), debug, "{level:?} debug");
             assert_eq!(logger.enabled(&trace_meta), trace, "{level:?} trace");
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn info_outcome_record_is_one_info_line_without_path() {
+        let dir =
+            std::env::temp_dir().join(format!("ats-tui-keylog-info-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.log");
+        let (_, logger) = file_dispatch(&path, LevelFilter::Trace).unwrap().into_log();
+        let (target, line) = record_line("mcp", "get_stats", &[("outcome", "ok")]);
+        logger.log(
+            &log::Record::builder()
+                .level(Level::Info)
+                .target(&target)
+                .args(format_args!("{line}"))
+                .build(),
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        let written = text.lines().next().unwrap();
+        assert!(
+            written.ends_with("INFO ats_tui::mcp] get_stats outcome=ok"),
+            "{written}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn trace_python_record_is_written_at_trace_level() {
+        let dir =
+            std::env::temp_dir().join(format!("ats-tui-keylog-trace-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.log");
+        let (_, logger) = file_dispatch(&path, LevelFilter::Trace).unwrap().into_log();
+        let trace_meta = log::Metadata::builder()
+            .level(Level::Trace)
+            .target("ats_tui::mcp::python")
+            .build();
+        assert!(logger.enabled(&trace_meta));
+        let (target, line) = record_line("mcp::python", "solve step", &[]);
+        logger.log(
+            &log::Record::builder()
+                .level(Level::Trace)
+                .target(&target)
+                .args(format_args!("{line}"))
+                .build(),
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let written = text.lines().next().expect("one line");
+        assert!(
+            written.ends_with("TRACE ats_tui::mcp::python] solve step"),
+            "{written}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
