@@ -145,6 +145,7 @@ fn main() -> io::Result<()> {
     let _guard = runtime.enter();
     let quit = Arc::new(AtomicBool::new(false));
     spawn_signal_watcher(&runtime, Arc::clone(&quit))?;
+    let log_level = config.log.level.clone();
     let mut app = App {
         matcher,
         ..App::default()
@@ -154,7 +155,7 @@ fn main() -> io::Result<()> {
     .with_help_key(help_key)
     .with_key_log(key_log);
     app.push_startup(&startup);
-    let client = start_server(&runtime, &mut app).map(Arc::new);
+    let client = start_server(&runtime, &mut app, &log_level).map(Arc::new);
     let mut calls = Calls::new();
 
     let mut terminal = ratatui::init();
@@ -218,13 +219,13 @@ fn spawn_signal_watcher(runtime: &Runtime, quit: Arc<AtomicBool>) -> io::Result<
     Ok(())
 }
 
-fn start_server(runtime: &Runtime, app: &mut App) -> Option<McpClient> {
+fn start_server(runtime: &Runtime, app: &mut App, log_level: &str) -> Option<McpClient> {
     let spec = env::var("ATS_MCP_CMD").unwrap_or_else(|_| DEFAULT_MCP_CMD.to_owned());
     let Some(command) = build_command(&spec) else {
         app.response.push("error: ATS_MCP_CMD is empty".to_owned());
         return None;
     };
-    match runtime.block_on(McpClient::from_command(command)) {
+    match runtime.block_on(McpClient::from_command(command, log_level)) {
         Ok(client) => Some(client),
         Err(e) => {
             app.response.push(format!("error: {e}"));
