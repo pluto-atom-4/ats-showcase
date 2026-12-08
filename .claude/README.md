@@ -7,13 +7,14 @@ role governance and [CLAUDE.md](../CLAUDE.md) for setup/workflow.
 
 **Tool:** [`code-review-graph`](https://github.com/tirth8205/code-review-graph)
 (original, upstream; AST/Tree-sitter + SQLite structural analysis, 29 CLI
-subcommands) — MCP server, registered **globally** at
-`~/.claude/settings.json`, DB isolated per-project. Replaces the
+subcommands), MCP server defined in the project `.mcp.json` and
+enabled via `enabledMcpjsonServers` in `.claude/settings.json`, DB isolated
+per-repo. Replaces the
 `better-code-review-graph` fork (n24q02m), which is no longer actively
 maintained — the fork had 7 subcommands vs. upstream's 29.
 
 ```jsonc
-// ~/.claude/settings.json (excerpt, matches actual applied config)
+// .mcp.json (committed, project scope; excerpt)
 "mcpServers": {
   "code-review-graph": {
     "type": "stdio",
@@ -22,6 +23,10 @@ maintained — the fork had 7 subcommands vs. upstream's 29.
   }
 }
 ```
+
+Enabled by `"enabledMcpjsonServers"` in `.claude/settings.json`.
+`.claude/settings.local.json` takes precedence: a `disabledMcpjsonServers`
+entry there turns the server off again.
 
 Unlike the fork (bare `args: []` auto-launched the server), upstream's
 CLI prints a banner + command list when invoked with no subcommand — the
@@ -36,13 +41,12 @@ uv tool install --force code-review-graph
 ```
 
 - **DB isolation:** no `CRG_DATABASE_PATH` env var (checked against
-  installed package source). Isolation comes from the tool's own
-  auto-detection: it resolves `repo_root` from cwd and stores the graph at
-  `<repo_root>/.code-review-graph/graph.db` — one file per repo, no
-  cross-project contamination as long as Claude Code launches the MCP
-  server with this repo as cwd (the default for project-scoped sessions).
-  Override lever if ever needed: `build --data-dir DIR` or env
-  `CRG_DATA_DIR`.
+  installed package source). The server resolves `repo_root` from the
+  nearest `.git` root above its cwd and stores the graph at
+  `<repo_root>/.code-review-graph/graph.db`, one file per checkout. Override
+  levers: `serve --repo DIR`, env `CRG_REPO_ROOT` or `CRG_DATA_DIR`, or
+  `build --data-dir DIR`. `CRG_HOME` moves only the per-user state directory
+  (registry, daemon files, logs), not the graph DB.
 - **Usage:** Architect queries the graph for caller/callee chains,
   module boundaries, and blast-radius before wide `Grep`/`Glob` scans
   (see `.claude/agents/architect.md` and `.claude/rules/multi-agent.md`).
@@ -72,7 +76,7 @@ uv tool install --force code-review-graph
   `dist/`, `build/`, etc.) plus its default `.code-review-graph/**`
   self-exclude. `tests/` is not gitignored in this repo, so it gets
   parsed too — harmless, just extra nodes in the graph.
-- **Verify operational:** run `/status` inside Claude Code and confirm
+- **Verify operational:** run `/status` (or `/mcp`) inside Claude Code and confirm
   `code-review-graph` is listed as a connected MCP server.
 
 ## Graphify (Issue #325 — revisited)
@@ -87,19 +91,17 @@ resolves from PyPI, both binaries confirmed on `PATH`).
   schemas), Leiden-clustered "communities", `GRAPH_REPORT.md` — the
   high-level counterpart to `code-review-graph`'s low-level
   AST/blast-radius queries. Phase 1 (macro) → Phase 2 (micro) handoff.
-- **Global MCP registration** (`~/.claude/settings.json`, alongside
-  `code-review-graph`):
+- **MCP registration:** project `.mcp.json`, enabled by the same
+  `enabledMcpjsonServers` list as `code-review-graph`:
   ```jsonc
   "graphify": {
     "type": "stdio",
     "command": "graphify-mcp",
-    "args": []
+    "args": ["graphify-out/graph.json"]
   }
   ```
-  `args: []` — the positional `graph_path` defaults to
-  `graphify-out/graph.json`, resolved from Claude Code's cwd (same
-  per-repo isolation pattern as `code-review-graph`; no cross-
-  project contamination as long as each session's cwd is this repo).
+  The graph path is resolved from Claude Code's cwd, so each checkout reads
+  its own `graphify-out/graph.json`. See [Worktrees](#worktrees) for the knobs.
 - **Project permissions** (`.claude/settings.json`): `Bash(graphify
   query *)`, `Bash(graphify path *)`, `Bash(graphify explain *)`,
   `Bash(graphify affected *)`, `Bash(graphify god-nodes*)`,
@@ -123,6 +125,21 @@ resolves from PyPI, both binaries confirmed on `PATH`).
 - **gitignore:** `graphify-out/`, `.graphify_cache/`, `GRAPH_REPORT.md`
   added — unlike `.code-review-graph/`, graphify's output isn't
   self-ignoring.
+
+## Worktrees
+
+Both graph servers resolve their data from the working directory, and both
+data directories are gitignored (`.gitignore:211-214`), so a fresh
+`git worktree` has no graph until one is built.
+
+- **Build its own graph:** run `code-review-graph build` and `graphify update .`
+  inside the worktree.
+- **Use main's graph:** pass one of the knobs below in `.mcp.json` (`args` or
+  `env`), or per call for graphify.
+
+Knobs:
+- `code-review-graph`: `serve --repo DIR`, env `CRG_REPO_ROOT` or `CRG_DATA_DIR`
+- `graphify`: positional graph path or `--graph PATH`, env `GRAPHIFY_OUT`, per-call `project_path`
 
 ## Considered and Declined
 
