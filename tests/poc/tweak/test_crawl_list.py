@@ -1,5 +1,6 @@
 """Tests for crawl_list.py job extraction and company crawling."""
 
+import json
 import logging
 from datetime import datetime
 from typing import cast
@@ -8,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.poc.tweak.crawl_list import (
+    _crawl_company_with_status,
+    crawl_all_companies,
     crawl_company_jobs,
     extract_detail_page_fields,
     extract_job_from_container,
@@ -1644,3 +1647,144 @@ class TestCrawlCompanyJobsWaitsAndZeroJobs:
         assert jobs == []
         assert "Job items '.job-card' not found for CarbonRobotics" in caplog.text
         assert "Extracted 0 jobs from CarbonRobotics" in caplog.text
+
+
+def _status_config() -> dict:
+    return {
+        "enabled": True,
+        "name": "Carbon Robotics",
+        "url": "https://example.com/careers",
+        "selectors": {"job_container": ".job-card", "title": ".job-title", "location": None, "link": None},
+        "crawler": {"delay_ms": 0},
+    }
+
+
+def _status_page(title: str = "Careers") -> MagicMock:
+    page = MagicMock()
+    page.query_selector_all = AsyncMock(return_value=[])
+    page.wait_for_selector = AsyncMock()
+    page.wait_for_timeout = AsyncMock()
+    page.close = AsyncMock()
+    page.title = AsyncMock(return_value=title)
+    page.set_default_timeout = MagicMock()
+    return page
+
+
+async def _run_status(page: MagicMock, nav_ok: bool = True) -> tuple[list, str]:
+    browser = AsyncMock()
+    browser.new_page = AsyncMock(return_value=page)
+    with patch("src.poc.tweak.crawl_list.retry_goto", new_callable=AsyncMock) as mock_retry:
+        mock_retry.return_value = nav_ok
+        return await _crawl_company_with_status(browser, "CarbonRobotics", _status_config(), timeout_ms=30000)
+
+
+class TestCrawlCompanyStatus:
+    """Per-company status classification in _crawl_company_with_status (Issue #1277)."""
+
+    @pytest.mark.asyncio
+    async def test_challenge_title_after_failed_navigation_is_challenge(self):
+        page = _status_page(title="Just a moment...")
+        assert await _run_status(page, nav_ok=False) == ([], "challenge")
+        page.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_failed_navigation_normal_title_is_navigation_failed(self):
+        page = _status_page(title="Careers")
+        assert await _run_status(page, nav_ok=False) == ([], "navigation_failed")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("title", "expected"), [("Just a moment...", "challenge"), ("Careers", "no_jobs")])
+    async def test_zero_jobs_status_depends_on_title(self, title: str, expected: str):
+        assert await _run_status(_status_page(title=title)) == ([], expected)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("case", "expected"), [("no_url", "no_url"), ("new_page_error", "error")])
+    async def test_missing_url_or_browser_failure_status(self, case: str, expected: str):
+        config = _status_config()
+        browser = AsyncMock()
+        if case == "no_url":
+            del config["url"]
+        else:
+            browser.new_page = AsyncMock(side_effect=RuntimeError("browser gone"))
+        assert await _crawl_company_with_status(browser, "CarbonRobotics", config) == ([], expected)
+
+
+def _run_all_patches(configs: dict, crawl_results: list) -> tuple:
+    return (
+        patch("src.poc.tweak.crawl_list.load_all_company_configs", return_value=configs),
+        patch(
+            "src.poc.tweak.crawl_list.init_browser",
+            new_callable=AsyncMock,
+            return_value=(MagicMock(), MagicMock()),
+        ),
+        patch("src.poc.tweak.crawl_list.close_browser", new_callable=AsyncMock),
+        patch(
+            "src.poc.tweak.crawl_list._crawl_company_with_status",
+            new_callable=AsyncMock,
+            side_effect=crawl_results,
+        ),
+    )
+
+
+async def _run_all(output_dir, configs: dict, crawl_results: list, force: bool = False) -> tuple[int, AsyncMock]:
+    load, init, close, crawl = _run_all_patches(configs, crawl_results)
+    with load, init, close, crawl as mock_crawl:
+        exit_code = await crawl_all_companies(config_dir="unused", output_dir=str(output_dir), force=force)
+    return exit_code, mock_crawl
+
+
+def _read_summary(output_dir) -> list[dict[str, object]]:
+    return cast(list[dict[str, object]], json.loads((output_dir / "crawl_summary.json").read_text(encoding="utf-8")))
+
+
+class TestCrawlAllCompaniesStatusSummary:
+    """Summary file, existing-output skip, and --force in crawl_all_companies (Issue #1277)."""
+
+    @staticmethod
+    def _configs() -> dict:
+        return {"Alpha": _status_config(), "Beta": {**_status_config(), "enabled": False}}
+
+    @pytest.mark.asyncio
+    async def test_summary_written_with_status_per_company(self, tmp_path):
+        results = [([{"id": "a"}, {"id": "b"}], "ok"), ([], "disabled")]
+        exit_code, _ = await _run_all(tmp_path, self._configs(), results)
+
+        assert exit_code == 0
+        assert _read_summary(tmp_path) == [
+            {"company": "Alpha", "status": "ok", "jobs": 2},
+            {"company": "Beta", "status": "disabled", "jobs": 0},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_existing_non_empty_file_is_skipped_and_untouched(self, tmp_path):
+        existing = '[{"id": "x"}, {"id": "y"}, {"id": "z"}]'
+        (tmp_path / "Alpha_jobs.json").write_text(existing, encoding="utf-8")
+
+        _, mock_crawl = await _run_all(tmp_path, {"Alpha": _status_config()}, [])
+
+        mock_crawl.assert_not_awaited()
+        assert (tmp_path / "Alpha_jobs.json").read_text(encoding="utf-8") == existing
+        assert _read_summary(tmp_path) == [{"company": "Alpha", "status": "skipped_existing", "jobs": 3}]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("existing", ["[]", "not json"])
+    async def test_empty_or_invalid_existing_file_is_recrawled(self, tmp_path, existing: str):
+        (tmp_path / "Alpha_jobs.json").write_text(existing, encoding="utf-8")
+
+        _, mock_crawl = await _run_all(tmp_path, {"Alpha": _status_config()}, [([{"id": "new"}], "ok")])
+
+        mock_crawl.assert_awaited_once()
+        assert json.loads((tmp_path / "Alpha_jobs.json").read_text(encoding="utf-8")) == [{"id": "new"}]
+        assert _read_summary(tmp_path) == [{"company": "Alpha", "status": "ok", "jobs": 1}]
+
+    @pytest.mark.asyncio
+    async def test_force_recrawls_existing_non_empty_file(self, tmp_path):
+        (tmp_path / "Alpha_jobs.json").write_text('[{"id": "old"}]', encoding="utf-8")
+
+        _, mock_crawl = await _run_all(
+            tmp_path, {"Alpha": _status_config()}, [([{"id": "n1"}, {"id": "n2"}], "ok")], force=True
+        )
+
+        mock_crawl.assert_awaited_once()
+        assert json.loads((tmp_path / "Alpha_jobs.json").read_text(encoding="utf-8")) == [{"id": "n1"}, {"id": "n2"}]
+        assert _read_summary(tmp_path) == [{"company": "Alpha", "status": "ok", "jobs": 2}]

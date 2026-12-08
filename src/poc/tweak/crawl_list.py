@@ -29,6 +29,7 @@ from playwright.async_api import Browser, Page, Playwright
 
 from src.id_generation.hash_generator import generate_job_id
 from src.poc.tweak.common import (
+    CHALLENGE_TITLE,
     GENERIC_FALLBACK_SELECTORS,
     close_browser,
     init_browser,
@@ -503,34 +504,29 @@ async def extract_job_from_container(
         return None
 
 
-async def crawl_company_jobs(
+async def _safe_title(page: Page) -> str:
+    try:
+        title: str = await page.title()
+    except Exception as e:
+        logger.debug(f"Could not read page title: {e}")
+        return ""
+    return title
+
+
+async def _crawl_company_with_status(
     browser: Browser,
     company_key: str,
     company_config: Dict[str, Any],
     timeout_ms: int = 30000,
-) -> List[Dict[str, Any]]:
-    """
-    Crawl a company's career page and extract job listings.
-
-    Args:
-        browser: Playwright browser instance
-        company_key: Company key (e.g., "CarbonRobotics")
-        company_config: Company configuration dict with url, selectors, crawler
-        timeout_ms: Page navigation timeout in milliseconds
-
-    Returns:
-        List of extracted job dicts with 13 fields:
-        id, title, company, location, url, description, requirements,
-        salary_min, salary_max, posted_date, crawled_at, status, source_config.
-    """
+) -> tuple[List[Dict[str, Any]], str]:
     if not company_config.get("enabled", True):
         logger.info(f"Skipping disabled company: {company_key}")
-        return []
+        return [], "disabled"
 
     url = company_config.get("url")
     if not url:
         logger.warning(f"Company {company_key} has no URL configured")
-        return []
+        return [], "no_url"
 
     company_display_name = company_config.get("name", company_key)
 
@@ -544,8 +540,9 @@ async def crawl_company_jobs(
 
         if not await retry_goto(page, url, max_attempts=3, timeout_ms=timeout_ms, logger=logger):
             logger.warning(f"Failed to navigate to {company_key} career page")
+            title = await _safe_title(page)
             await page.close()
-            return []
+            return [], "challenge" if CHALLENGE_TITLE in title else "navigation_failed"
 
         # WorkSource: use job_card selector to iterate individual cards (20 cards).
         # Other companies use job_container (prevents regression).
@@ -559,7 +556,7 @@ async def crawl_company_jobs(
         if not job_selector:
             logger.error(f"No {selector_type} selector found for {company_key}")
             await page.close()
-            return []
+            return [], "error"
 
         wait_selector = crawler_config.get("wait_for_selector", selectors.get("job_container"))
         if wait_selector:
@@ -603,15 +600,37 @@ async def crawl_company_jobs(
         if jobs:
             await page.close()
             logger.info(f"Successfully extracted {len(jobs)} jobs from {company_key}")
-        else:
-            title = await page.title()
-            await page.close()
-            logger.warning(f"Extracted 0 jobs from {company_key} (page title: {title!r})")
-        return jobs
+            return jobs, "ok"
+
+        title = await _safe_title(page)
+        await page.close()
+        logger.warning(f"Extracted 0 jobs from {company_key} (page title: {title!r})")
+        return jobs, "challenge" if CHALLENGE_TITLE in title else "no_jobs"
 
     except Exception as e:
         logger.error(f"Error crawling {company_key}: {e}")
-        return []
+        return [], "error"
+
+
+async def crawl_company_jobs(
+    browser: Browser,
+    company_key: str,
+    company_config: Dict[str, Any],
+    timeout_ms: int = 30000,
+) -> List[Dict[str, Any]]:
+    """Crawl a company career page and return its extracted job dicts."""
+    jobs, _ = await _crawl_company_with_status(browser, company_key, company_config, timeout_ms=timeout_ms)
+    return jobs
+
+
+def _existing_job_count(path: Path) -> Optional[int]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, list) and data:
+        return len(data)
+    return None
 
 
 async def crawl_all_companies(
@@ -620,6 +639,7 @@ async def crawl_all_companies(
     company_filter: Optional[str] = None,
     headless: bool = True,
     timeout_ms: int = 30000,
+    force: bool = False,
 ) -> int:
     """
     Crawl all enabled companies (or filtered set) and write job listings to JSON.
@@ -669,17 +689,25 @@ async def crawl_all_companies(
         logger.error(f"Browser initialization failed: {e}")
         return 2
 
+    summary: List[Dict[str, Any]] = []
     try:
         for company_key, company_config in companies_to_crawl.items():
             try:
-                jobs = await crawl_company_jobs(
+                output_file = output_path / f"{company_key}_jobs.json"
+                existing_count = None if force else _existing_job_count(output_file)
+                if existing_count is not None:
+                    logger.info(f"Skipping {company_key}: {output_file} already has {existing_count} jobs")
+                    summary.append({"company": company_key, "status": "skipped_existing", "jobs": existing_count})
+                    continue
+
+                jobs, status = await _crawl_company_with_status(
                     browser,
                     company_key,
                     company_config,
                     timeout_ms=timeout_ms,
                 )
+                summary.append({"company": company_key, "status": status, "jobs": len(jobs)})
 
-                output_file = output_path / f"{company_key}_jobs.json"
                 try:
                     with open(output_file, "w", encoding="utf-8") as f:
                         json.dump(jobs, f, indent=2, ensure_ascii=False)
@@ -689,6 +717,13 @@ async def crawl_all_companies(
 
             except Exception as e:
                 logger.error(f"Error processing company {company_key}: {e}")
+
+        try:
+            summary_file = output_path / "crawl_summary.json"
+            with open(summary_file, "w", encoding="utf-8") as f:
+                json.dump(summary, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"Failed to write crawl summary: {e}")
 
         logger.info("Crawl completed successfully")
         return 0
@@ -752,6 +787,11 @@ Examples:
         help="Page navigation timeout in milliseconds (default: 30000)",
     )
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-crawl companies whose jobs file already exists",
+    )
+    parser.add_argument(
         "--log-level",
         type=str,
         default="INFO",
@@ -771,6 +811,7 @@ Examples:
                 company_filter=args.company,
                 headless=args.headless,
                 timeout_ms=args.timeout_ms,
+                force=args.force,
             )
         )
         sys.exit(exit_code)
