@@ -8,7 +8,10 @@ import asyncio
 import json
 import logging
 import logging.handlers
+import math
 import os
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, cast
 
@@ -103,6 +106,31 @@ async def close_browser(
             logging.warning(f"Error stopping playwright: {e}")
 
 
+MIN_429_SLEEP_S = 60.0
+MAX_429_SLEEP_S = 120.0
+CHALLENGE_TITLE = "Just a moment"
+
+
+def _retry_after_s(value: Optional[str]) -> Optional[float]:
+    """Parse a Retry-After header (seconds or HTTP date) into a non-negative delay."""
+    if value is None:
+        return None
+    text = value.strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        pass
+    else:
+        return max(seconds, 0.0) if math.isfinite(seconds) else None
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max((when - datetime.now(timezone.utc)).total_seconds(), 0.0)
+
+
 async def retry_goto(
     page: Any,
     url: str,
@@ -110,43 +138,50 @@ async def retry_goto(
     timeout_ms: int = 30000,
     logger: Optional[logging.Logger] = None,
 ) -> bool:
-    """
-    Navigate to URL with exponential backoff retry logic.
-
-    Attempts navigation up to max_attempts times with backoff: 2s, 4s, 8s, etc.
-
-    Args:
-        page: Playwright page instance
-        url: URL to navigate to
-        max_attempts: Maximum number of retry attempts (default: 3)
-        timeout_ms: Page navigation timeout in milliseconds (default: 30000)
-        logger: Optional logger instance for debug output
-
-    Returns:
-        True if navigation succeeded, False otherwise
-
-    Side Effects:
-        Updates page timeout and navigates to URL on success.
-    """
+    """Navigate to URL with exponential backoff, a single 429 retry, and no retry on Cloudflare challenges."""
     if logger is None:
         logger = logging.getLogger(__name__)
 
     page.set_default_timeout(timeout_ms)
+    rate_limited = False
 
     for attempt in range(1, max_attempts + 1):
         try:
             logger.debug(f"Navigation attempt {attempt}/{max_attempts} to {url}")
-            await page.goto(url, wait_until="load")
-            logger.debug(f"Successfully navigated to {url}")
-            return True
-        except Exception as e:
-            if attempt < max_attempts:
-                backoff_sec = 2 ** (attempt - 1)
-                logger.debug(f"Navigation attempt {attempt} failed: {e}. Retrying in {backoff_sec}s...")
-                await asyncio.sleep(backoff_sec)
-            else:
-                logger.warning(f"Navigation failed after {max_attempts} attempts: {e}")
+            response = await page.goto(url, wait_until="load")
+            status = response.status if response is not None else None
+
+            if CHALLENGE_TITLE in await page.title():
+                logger.warning(f"Cloudflare challenge at {url} (status {status}); not retrying")
                 return False
+
+            if status == 429:
+                if rate_limited:
+                    logger.warning(f"Still rate limited (429) at {url} after retry; giving up")
+                    return False
+                rate_limited = True
+                if attempt >= max_attempts:
+                    logger.warning(f"Rate limited (429) at {url}; no attempts left")
+                    return False
+                retry_after = _retry_after_s(response.headers.get("retry-after"))
+                sleep_s = min(max(retry_after or 0.0, MIN_429_SLEEP_S), MAX_429_SLEEP_S)
+                logger.warning(f"Rate limited (429) at {url}; sleeping {sleep_s}s before retry")
+                await asyncio.sleep(sleep_s)
+                continue
+
+            if status is None or status < 400:
+                logger.debug(f"Successfully navigated to {url}")
+                return True
+            failure = f"HTTP {status}"
+        except Exception as e:
+            failure = str(e)
+
+        if attempt < max_attempts:
+            backoff_sec = 2 ** (attempt - 1)
+            logger.debug(f"Navigation attempt {attempt} failed: {failure}. Retrying in {backoff_sec}s...")
+            await asyncio.sleep(backoff_sec)
+        else:
+            logger.warning(f"Navigation failed after {max_attempts} attempts: {failure}")
 
     return False
 
