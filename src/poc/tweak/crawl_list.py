@@ -547,17 +547,6 @@ async def crawl_company_jobs(
             await page.close()
             return []
 
-        wait_selector = crawler_config.get("wait_for_selector", selectors.get("job_container"))
-        if wait_selector:
-            try:
-                await page.wait_for_selector(wait_selector, timeout=10000)
-                logger.debug(f"Found wait selector: {wait_selector}")
-            except Exception as e:
-                logger.warning(f"Wait selector '{wait_selector}' not found: {e}")
-
-        delay_ms = crawler_config.get("delay_ms", 2000)
-        await page.wait_for_timeout(delay_ms)
-
         # WorkSource: use job_card selector to iterate individual cards (20 cards).
         # Other companies use job_container (prevents regression).
         if company_key == "WorkSource":
@@ -571,6 +560,23 @@ async def crawl_company_jobs(
             logger.error(f"No {selector_type} selector found for {company_key}")
             await page.close()
             return []
+
+        wait_selector = crawler_config.get("wait_for_selector", selectors.get("job_container"))
+        if wait_selector:
+            try:
+                await page.wait_for_selector(wait_selector, timeout=10000)
+                logger.debug(f"Found wait selector: {wait_selector}")
+            except Exception as e:
+                logger.warning(f"Wait selector '{wait_selector}' not found: {e}")
+
+        try:
+            await page.wait_for_selector(job_selector, timeout=10000)
+            logger.debug(f"Found job items: {job_selector}")
+        except Exception as e:
+            logger.warning(f"Job items '{job_selector}' not found for {company_key}: {e}")
+
+        delay_ms = crawler_config.get("delay_ms", 2000)
+        await page.wait_for_timeout(delay_ms)
 
         job_containers = await page.query_selector_all(job_selector)
         logger.info(f"Found {len(job_containers)} {selector_type} elements in {company_key}")
@@ -593,8 +599,13 @@ async def crawl_company_jobs(
             except Exception as e:
                 logger.warning(f"Failed to extract job {i} from {company_key}: {e}")
 
-        await page.close()
-        logger.info(f"Successfully extracted {len(jobs)} jobs from {company_key}")
+        if jobs:
+            await page.close()
+            logger.info(f"Successfully extracted {len(jobs)} jobs from {company_key}")
+        else:
+            title = await page.title()
+            await page.close()
+            logger.warning(f"Extracted 0 jobs from {company_key} (page title: {title!r})")
         return jobs
 
     except Exception as e:
