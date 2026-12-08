@@ -1,5 +1,6 @@
 """Tests for crawl_list.py job extraction and company crawling."""
 
+import logging
 from datetime import datetime
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1527,3 +1528,119 @@ class TestExtractDetailPageDirectSelectors:
             result = await extract_detail_page_fields(page, "https://example.com/jobs?jobId=test", selectors)
 
         assert result["location_type"] == "Hybrid"
+
+
+class TestCrawlCompanyJobsWaitsAndZeroJobs:
+    """Job-item waits and zero-job warning in crawl_company_jobs (Issue #1275)."""
+
+    @staticmethod
+    def _config() -> dict:
+        return {
+            "enabled": True,
+            "name": "Carbon Robotics",
+            "url": "https://example.com/careers",
+            "selectors": {
+                "job_container": ".job-card",
+                "title": ".job-title",
+                "location": None,
+                "link": None,
+            },
+            "crawler": {"delay_ms": 0, "max_jobs_debug": None},
+        }
+
+    @staticmethod
+    def _page(containers: list, title: str = "Careers") -> MagicMock:
+        page = MagicMock()
+        page.query_selector_all = AsyncMock(return_value=containers)
+        page.wait_for_selector = AsyncMock()
+        page.wait_for_timeout = AsyncMock()
+        page.close = AsyncMock()
+        page.title = AsyncMock(return_value=title)
+        page.set_default_timeout = MagicMock()
+        return page
+
+    @staticmethod
+    def _container(title: str) -> AsyncMock:
+        container = AsyncMock()
+        title_elem = AsyncMock()
+        title_elem.text_content = AsyncMock(return_value=title)
+        container.query_selector = AsyncMock(side_effect=lambda sel: title_elem if sel == ".job-title" else None)
+        container.evaluate = AsyncMock(return_value=None)
+        return container
+
+    async def _crawl(self, page: MagicMock, config: dict | None = None) -> list:
+        browser = AsyncMock()
+        browser.new_page = AsyncMock(return_value=page)
+        with patch("src.poc.tweak.crawl_list.retry_goto", new_callable=AsyncMock) as mock_retry:
+            mock_retry.return_value = True
+            return await crawl_company_jobs(
+                browser=browser,
+                company_key="CarbonRobotics",
+                company_config=config or self._config(),
+                timeout_ms=30000,
+            )
+
+    @pytest.mark.asyncio
+    async def test_zero_jobs_logs_warning_with_page_title(self, caplog):
+        """Zero extracted jobs logs a warning with the page title, not a success line."""
+        page = self._page([], title="Just a moment...")
+        with caplog.at_level(logging.INFO, logger="src.poc.tweak.crawl_list"):
+            jobs = await self._crawl(page)
+
+        assert jobs == []
+        assert "Extracted 0 jobs from CarbonRobotics (page title: 'Just a moment...')" in caplog.text
+        assert "Successfully extracted" not in caplog.text
+        page.title.assert_awaited_once()
+        page.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_jobs_found_logs_success_info(self, caplog):
+        """Extracted jobs log the success info line and skip the title lookup."""
+        page = self._page([self._container("Backend Developer"), self._container("Data Engineer")])
+        with caplog.at_level(logging.INFO, logger="src.poc.tweak.crawl_list"):
+            jobs = await self._crawl(page)
+
+        assert len(jobs) == 2
+        assert "Successfully extracted 2 jobs from CarbonRobotics" in caplog.text
+        assert "Extracted 0 jobs" not in caplog.text
+        page.title.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_job_selector_wait_happens(self):
+        """The job_selector is awaited with a 10s timeout before containers are queried."""
+        page = self._page([self._container("Backend Developer")])
+        await self._crawl(page)
+
+        page.wait_for_selector.assert_awaited_once_with(".job-card", timeout=10000)
+        assert page.wait_for_selector.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_distinct_wait_selector_awaits_both(self):
+        """A wait_for_selector distinct from job_container is awaited in addition to the job items."""
+        page = self._page([self._container("Backend Developer")])
+        config = self._config()
+        config["crawler"]["wait_for_selector"] = ".page-shell"
+        await self._crawl(page, config)
+
+        assert page.wait_for_selector.await_count == 2
+        page.wait_for_selector.assert_any_await(".page-shell", timeout=10000)
+        page.wait_for_selector.assert_any_await(".job-card", timeout=10000)
+
+    @pytest.mark.asyncio
+    async def test_job_selector_timeout_warns_and_returns_list(self, caplog):
+        """A job item wait timeout logs a warning and the crawl still returns a list."""
+        page = self._page([])
+
+        async def wait_side_effect(selector, timeout):
+            if selector == ".job-card":
+                raise TimeoutError("Timeout 10000ms exceeded")
+
+        page.wait_for_selector = AsyncMock(side_effect=wait_side_effect)
+        config = self._config()
+        config["crawler"]["wait_for_selector"] = ".page-shell"
+        with caplog.at_level(logging.WARNING, logger="src.poc.tweak.crawl_list"):
+            jobs = await self._crawl(page, config)
+
+        assert jobs == []
+        assert "Job items '.job-card' not found for CarbonRobotics" in caplog.text
+        assert "Extracted 0 jobs from CarbonRobotics" in caplog.text
