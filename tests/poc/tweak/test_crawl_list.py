@@ -1568,7 +1568,7 @@ class TestCrawlCompanyJobsWaitsAndZeroJobs:
         container.evaluate = AsyncMock(return_value=None)
         return container
 
-    async def _crawl(self, page: MagicMock) -> list:
+    async def _crawl(self, page: MagicMock, config: dict | None = None) -> list:
         browser = AsyncMock()
         browser.new_page = AsyncMock(return_value=page)
         with patch("src.poc.tweak.crawl_list.retry_goto", new_callable=AsyncMock) as mock_retry:
@@ -1576,7 +1576,7 @@ class TestCrawlCompanyJobsWaitsAndZeroJobs:
             return await crawl_company_jobs(
                 browser=browser,
                 company_key="CarbonRobotics",
-                company_config=self._config(),
+                company_config=config or self._config(),
                 timeout_ms=30000,
             )
 
@@ -1611,6 +1611,19 @@ class TestCrawlCompanyJobsWaitsAndZeroJobs:
         page = self._page([self._container("Backend Developer")])
         await self._crawl(page)
 
+        page.wait_for_selector.assert_awaited_once_with(".job-card", timeout=10000)
+        assert page.wait_for_selector.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_distinct_wait_selector_awaits_both(self):
+        """A wait_for_selector distinct from job_container is awaited in addition to the job items."""
+        page = self._page([self._container("Backend Developer")])
+        config = self._config()
+        config["crawler"]["wait_for_selector"] = ".page-shell"
+        await self._crawl(page, config)
+
+        assert page.wait_for_selector.await_count == 2
+        page.wait_for_selector.assert_any_await(".page-shell", timeout=10000)
         page.wait_for_selector.assert_any_await(".job-card", timeout=10000)
 
     @pytest.mark.asyncio
@@ -1623,8 +1636,10 @@ class TestCrawlCompanyJobsWaitsAndZeroJobs:
                 raise TimeoutError("Timeout 10000ms exceeded")
 
         page.wait_for_selector = AsyncMock(side_effect=wait_side_effect)
+        config = self._config()
+        config["crawler"]["wait_for_selector"] = ".page-shell"
         with caplog.at_level(logging.WARNING, logger="src.poc.tweak.crawl_list"):
-            jobs = await self._crawl(page)
+            jobs = await self._crawl(page, config)
 
         assert jobs == []
         assert "Job items '.job-card' not found for CarbonRobotics" in caplog.text

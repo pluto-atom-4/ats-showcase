@@ -569,11 +569,12 @@ async def crawl_company_jobs(
             except Exception as e:
                 logger.warning(f"Wait selector '{wait_selector}' not found: {e}")
 
-        try:
-            await page.wait_for_selector(job_selector, timeout=10000)
-            logger.debug(f"Found job items: {job_selector}")
-        except Exception as e:
-            logger.warning(f"Job items '{job_selector}' not found for {company_key}: {e}")
+        if job_selector != wait_selector:
+            try:
+                await page.wait_for_selector(job_selector, timeout=10000)
+                logger.debug(f"Found job items: {job_selector}")
+            except Exception as e:
+                logger.warning(f"Job items '{job_selector}' not found for {company_key}: {e}")
 
         delay_ms = crawler_config.get("delay_ms", 2000)
         await page.wait_for_timeout(delay_ms)
