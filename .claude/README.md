@@ -44,8 +44,9 @@ uv tool install --force code-review-graph
   installed package source). The server resolves `repo_root` from the
   nearest `.git` root above its cwd and stores the graph at
   `<repo_root>/.code-review-graph/graph.db`, one file per checkout. Override
-  levers: `serve --repo DIR`, env `CRG_REPO_ROOT`, `CRG_DATA_DIR`, `CRG_HOME`,
-  or `build --data-dir DIR`.
+  levers: `serve --repo DIR`, env `CRG_REPO_ROOT` or `CRG_DATA_DIR`, or
+  `build --data-dir DIR`. `CRG_HOME` moves only the per-user state directory
+  (registry, daemon files, logs), not the graph DB.
 - **Usage:** Architect queries the graph for caller/callee chains,
   module boundaries, and blast-radius before wide `Grep`/`Glob` scans
   (see `.claude/agents/architect.md` and `.claude/rules/multi-agent.md`).
@@ -137,7 +138,7 @@ data directories are gitignored (`.gitignore:211-214`), so a fresh
   `env`), or per call for graphify.
 
 Knobs:
-- `code-review-graph`: `serve --repo DIR`, env `CRG_REPO_ROOT`, `CRG_DATA_DIR`, `CRG_HOME`
+- `code-review-graph`: `serve --repo DIR`, env `CRG_REPO_ROOT` or `CRG_DATA_DIR`
 - `graphify`: positional graph path or `--graph PATH`, env `GRAPHIFY_OUT`, per-call `project_path`
 
 ## Considered and Declined
