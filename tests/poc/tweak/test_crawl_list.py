@@ -1697,6 +1697,17 @@ class TestCrawlCompanyStatus:
     async def test_zero_jobs_status_depends_on_title(self, title: str, expected: str):
         assert await _run_status(_status_page(title=title)) == ([], expected)
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("case", "expected"), [("no_url", "no_url"), ("new_page_error", "error")])
+    async def test_missing_url_or_browser_failure_status(self, case: str, expected: str):
+        config = _status_config()
+        browser = AsyncMock()
+        if case == "no_url":
+            del config["url"]
+        else:
+            browser.new_page = AsyncMock(side_effect=RuntimeError("browser gone"))
+        assert await _crawl_company_with_status(browser, "CarbonRobotics", config) == ([], expected)
+
 
 def _run_all_patches(configs: dict, crawl_results: list) -> tuple:
     return (

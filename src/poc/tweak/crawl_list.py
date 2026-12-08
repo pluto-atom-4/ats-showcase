@@ -507,7 +507,8 @@ async def extract_job_from_container(
 async def _safe_title(page: Page) -> str:
     try:
         title: str = await page.title()
-    except Exception:
+    except Exception as e:
+        logger.debug(f"Could not read page title: {e}")
         return ""
     return title
 
