@@ -176,6 +176,7 @@ Desktop.ini
 # Backup files
 *.backup
 *.bak
+*.bak-*
 
 # Package managers
 poetry.lock
