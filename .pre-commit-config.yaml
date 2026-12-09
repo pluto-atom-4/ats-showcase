@@ -74,6 +74,14 @@ repos:
         types: [python]
         files: ^(src|tests)/
         stages: [pre-commit]
+      - id: inspect-changed
+        name: List changed areas vs origin/main
+        entry: bash scripts/chk-git-diff-files.sh
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+        verbose: true
       - id: graph-reindex
         name: Re-index code graph (code-review-graph)
         entry: bash -c 'code-review-graph build || true'
