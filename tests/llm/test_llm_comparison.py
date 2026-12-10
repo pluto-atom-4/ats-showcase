@@ -250,13 +250,15 @@ def load_first_job_chunks() -> list[str]:
 
 @pytest.mark.integration
 def test_model_comparison(tmp_path):
-    """Run model comparison on real CV + job data."""
+    """Run model comparison on real CV + job data.
+    narrow str | None for mypy when pytest is untyped (pre-commit env)
+    """
     import os
 
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         pytest.skip("ANTHROPIC_API_KEY not set")
-    assert api_key is not None  # narrow str | None for mypy when pytest is untyped (pre-commit env)
+    assert api_key is not None
 
     print("Loading CV and job chunks...")
     try:
