@@ -318,7 +318,9 @@ class TestFilteringMethods:
         reviewer._close_db()
 
     def test_should_skip_job_all_filters(self, temp_db):
-        """Test should_skip_job with all filters combined."""
+        """Test should_skip_job with all filters combined.
+        mode="all" bypasses the mode filter so the status filter is exercised.
+        """
         reviewer = JobReviewer(db_path=temp_db)
 
         reviewer.save_review("job_1", "Engineer", "SF", "rejected", reason="location")
@@ -333,7 +335,6 @@ class TestFilteringMethods:
             cursor.execute("INSERT INTO jobs VALUES ('job_1', '2026-06-01')")
             reviewer.conn.commit()
 
-        # mode="all" bypasses the mode filter so the status filter is exercised.
         skip, reason = reviewer.should_skip_job(
             "job_1", mode="all", skip_before_date="2026-07-01", skip_rejected=True, skip_assessed=False
         )
@@ -343,7 +344,9 @@ class TestFilteringMethods:
         reviewer._close_db()
 
     def test_should_skip_job_date_filter_only(self, temp_db):
-        """Test should_skip_job date filter only."""
+        """Test should_skip_job date filter only.
+        mode="all" bypasses the mode filter so skip_before_date is exercised.
+        """
         reviewer = JobReviewer(db_path=temp_db)
 
         if reviewer.conn:
@@ -357,7 +360,6 @@ class TestFilteringMethods:
             cursor.execute("INSERT INTO jobs VALUES ('job_1', '2026-06-01')")
             reviewer.conn.commit()
 
-        # mode="all" bypasses the mode filter so skip_before_date is exercised.
         skip, reason = reviewer.should_skip_job(
             "job_1", mode="all", skip_before_date="2026-07-01", skip_rejected=False, skip_assessed=False
         )
