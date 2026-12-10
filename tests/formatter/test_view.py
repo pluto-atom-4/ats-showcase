@@ -132,9 +132,10 @@ Description here.
         assert "Loading report" in result.stdout
 
     def test_view_default_path_exists(self):
-        """Test view command with default path when it exists."""
+        """Test view command with default path when it exists.
+        Passes only if the default report file exists; env-dependent.
+        """
         result = runner.invoke(app, ["view"])
-        # Passes only if the default report file exists; env-dependent.
         assert result.exit_code in [0, 1]
 
     def test_view_with_template_summary(self, sample_report_file):
