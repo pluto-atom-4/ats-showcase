@@ -79,14 +79,15 @@ class TestModeFilterAll:
         reviewer._close_db()
 
     def test_all_with_skip_rejected(self, temp_db):
-        """Test all mode with skip_rejected filter."""
+        """Test all mode with skip_rejected filter.
+        mode="all" bypasses the mode filter, leaving the status filter to decide.
+        """
         reviewer = JobReviewer(db_path=temp_db)
 
         reviewer.save_review("job_1", "Engineer", "SF", "rejected", reason="location")
 
         skip, reason = reviewer.should_skip_job("job_1", mode="all", skip_rejected=True)
         assert skip is True
-        # mode="all" bypasses the mode filter, leaving the status filter to decide.
         assert reason == "previously_rejected"
 
         reviewer._close_db()
