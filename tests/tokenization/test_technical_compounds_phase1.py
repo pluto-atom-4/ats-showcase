@@ -175,7 +175,7 @@ Stack:
 ]
 
 TECHNICAL_COMPOUNDS = {
-    "software development": 6,  # Expected in Phase 3 output
+    "software development": 6,
     "data processing": 3,
     "engineering technology": 3,
     "manufacturing engineering": 3,
