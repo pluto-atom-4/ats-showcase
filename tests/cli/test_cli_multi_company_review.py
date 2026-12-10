@@ -140,7 +140,8 @@ class TestMultiCompanyReview:
         reviewer._close_db()
 
     def test_review_batch_multiple_files(self, temp_dir, sample_extracted_files, sample_preprocessed):
-        """Test review_batch with multiple extracted files (new functionality)."""
+        """Test review_batch with multiple extracted files (new functionality). 4 jobs per 150 tokens / 0.00045 cost"""
+
         preprocessed_path, preprocessed_jobs = sample_preprocessed
         extracted_files = [f[0] for f in sample_extracted_files.values()]
 
@@ -157,8 +158,8 @@ class TestMultiCompanyReview:
 
         assert stats.confirmed == 4
         assert stats.total == 4
-        assert stats.total_tokens == 600  # 4 jobs * 150 tokens
-        assert stats.total_cost == 0.0018  # 4 jobs * 0.00045 cost
+        assert stats.total_tokens == 600
+        assert stats.total_cost == 0.0018
 
         reviewer._close_db()
 
