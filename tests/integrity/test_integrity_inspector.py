@@ -246,7 +246,6 @@ def test_check_duplicate_assessments(checker):
     )
     conn.commit()
 
-    # UNIQUE(job_id) means duplicates cannot be inserted here, so the check must find none.
     issues = inspector.check_duplicate_assessments()
     assert len(issues) == 0
 
