@@ -108,7 +108,7 @@ class TestLLMProvider:
         mock, _ = mock_anthropic
         provider = LLMProvider(api_key="test-key")
 
-        assert provider.api_key == "test-key"
+        assert provider.api_key == "test-key"  # pragma: allowlist secret
         assert provider.model == "claude-sonnet-5"
 
     def test_init_without_api_key_raises(self):
