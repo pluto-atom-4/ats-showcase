@@ -282,7 +282,7 @@ class TestPerformanceMetrics:
             "Full-stack engineer. React, Node.js, PostgreSQL.",
         ]
 
-        preprocessor.extract_entities(jobs[0])  # warm-up, untimed
+        preprocessor.extract_entities(jobs[0])
 
         start_time = time.perf_counter()
         results = []
@@ -330,8 +330,8 @@ class TestMarkdownDividerIntegration:
         This assertion alone fails if Task 1's divider-insertion pass is
         reverted -- `add_markdown_section_headers` would then only emit
         headers, never dividers.
+        Note: Built directly (no blank line before the next header) to control line adjacency for the divider-boundary.
         """
-        # Built directly (no blank line before the next header) to control line adjacency for the divider-boundary code.
         markdown_in = "**Skills**\nPython\nKubernetes\n**Benefits**\n401k match\nHealth insurance"
         result = add_markdown_section_headers(markdown_in)
 
