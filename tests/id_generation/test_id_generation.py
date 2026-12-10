@@ -279,8 +279,9 @@ class TestIdGeneration:
         assert len(set(ids)) == 1, "ID should be identical across runs"
 
     def test_greenhouse_portal_id_in_hash(self):
-        """Greenhouse portal ID is extracted and used in hash."""
-        # Same gh_jid on different hosts -> same ID: the portal ID is the anchor.
+        """Greenhouse portal ID is extracted and used in hash.
+        Same gh_jid on different hosts -> same ID: the portal ID is the anchor.
+        """
         same_1 = generate_job_id(
             company="Company",
             title="Engineer",
@@ -430,11 +431,13 @@ class TestAnchorOverwrite768:
         assert id1 != id2
 
     def test_custom_portal_digit_path_anchors_on_digit_id(self):
-        """Custom portal, digit path, no jobId: anchor is the digit id (behavior change)."""
+        """Custom portal, digit path, no jobId: anchor is the digit id (behavior change).
+        Anchor is the extracted digit id, not the normalized company (url=None path).
+        """
         id1 = self._gen("https://example.com/jobs/12345678")
         id2 = self._gen("https://example.com/jobs/87654321")
         assert id1 != id2
-        # Anchor is the extracted digit id, not the normalized company (url=None path).
+
         assert id1 != generate_job_id(company="Acme", title="Engineer", location="Remote", url=None)
 
     def test_url_none_uses_company_anchor(self):
