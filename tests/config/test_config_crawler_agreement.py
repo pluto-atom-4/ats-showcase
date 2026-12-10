@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "companies.json"
+CONFIG_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "companies.json"
 
 CRAWLER_SELECTOR_KEYS = {
     "job_container",
