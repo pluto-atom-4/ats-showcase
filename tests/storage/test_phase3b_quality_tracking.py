@@ -400,7 +400,7 @@ class TestAssessmentStoreQualityTracking:
             store._close_db()
 
     def test_save_assessment_with_quality_tracking(self, store):
-        """Test saving assessment with quality tracking data."""
+        """Test saving assessment with quality tracking data. Note: SQLite stores bool as int"""
         store.save_assessment(
             job_id="job_1",
             title="Test Job",
@@ -423,7 +423,7 @@ class TestAssessmentStoreQualityTracking:
 
         assert assessment is not None
         assert assessment["preprocessing_version"] == "v2.0"
-        assert assessment["preprocessing_quality_check"] == 1  # SQLite stores bool as int
+        assert assessment["preprocessing_quality_check"] == 1
         assert assessment["previous_assessment_score"] == 70
         assert assessment["score_delta"] == 15
 
