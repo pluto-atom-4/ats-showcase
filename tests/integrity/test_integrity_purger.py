@@ -323,7 +323,7 @@ def test_purge_malformed_recommendations_soft_delete(purger):
 
 
 def test_cascade_delete_job_dry_run(purger):
-    """Dry-run should show what would be deleted."""
+    """Dry-run should show what would be deleted. 1 job + 1 assessment + 1 preprocessed + 1 cost_tracking + 1 review"""
     p, store, db_path = purger
 
     conn = p.conn
@@ -360,7 +360,7 @@ def test_cascade_delete_job_dry_run(purger):
     conn.commit()
 
     count, ids = p.cascade_delete_job("job1", dry_run=True)
-    assert count == 5  # 1 job + 1 assessment + 1 preprocessed + 1 cost_tracking + 1 review
+    assert count == 5
     assert "job1" in ids
 
     cursor = conn.cursor()
