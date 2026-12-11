@@ -20,7 +20,7 @@
       },
       "builder": {
         "name": "Builder/Implementer",
-        "model": "claude-haiku-4.5",
+        "model": "claude-haiku-5-5",
         "capabilities": [
           "Implement features, write tests",
           "Create commits",
@@ -35,7 +35,7 @@
       },
       "reviewer": {
         "name": "Reviewer/Tester",
-        "model": "claude-haiku-4.5",
+        "model": "claude-haiku-5-5",
         "capabilities": [
           "Verify implementation vs tasks.md",
           "Run full test suite (pytest, coverage, lint)",

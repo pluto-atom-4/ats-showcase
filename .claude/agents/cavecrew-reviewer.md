@@ -1,7 +1,7 @@
 ---
 name: cavecrew-reviewer
 description: "Gatekeeper for cavecrew-builder diffs: blast-radius check, orphan check, and syntax/compile verification"
-model: claude-haiku-4-5 # Matches AGENTS.md Reviewer model
+model: claude-haiku-5-5 # Matches AGENTS.md Reviewer model
 tools:
   - Read
   - Grep
