@@ -39,19 +39,27 @@ def extract_portal_id(url: str) -> Optional[str]:
     return None
 
 
+def _host_matches_domain(host: Optional[str], domain: str) -> bool:
+    """True if host equals domain or is a subdomain of it (suffix match, not substring)."""
+    if not host:
+        return False
+    host = host.rstrip(".")
+    return host == domain or host.endswith("." + domain)
+
+
 def detect_portal(url: str) -> str:
     """Infer portal type from URL domain and parameters."""
     parsed = urlparse(url)
-    domain = parsed.netloc.lower()
+    host = parsed.hostname or ""
 
     if "gh_jid=" in parsed.query:
         return "greenhouse"
 
-    if "greenhouse.io" in domain or "job-boards.greenhouse.io" in domain:
+    if _host_matches_domain(host, "greenhouse.io"):
         return "greenhouse"
-    elif "myworkdayjobs.com" in domain or "wd1.myworkdayjobs.com" in domain:
+    elif _host_matches_domain(host, "myworkdayjobs.com"):
         return "workday"
-    elif "lever.co" in domain:
+    elif _host_matches_domain(host, "lever.co"):
         return "lever"
     else:
         return "custom"
