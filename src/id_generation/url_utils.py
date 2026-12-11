@@ -40,7 +40,6 @@ def extract_portal_id(url: str) -> Optional[str]:
 
 
 def _host_matches_domain(host: Optional[str], domain: str) -> bool:
-    """True if host equals domain or is a subdomain of it (suffix match, not substring)."""
     if not host:
         return False
     host = host.rstrip(".")
