@@ -49,28 +49,22 @@ class TestUrlUtils:
         ],
     )
     def test_detect_portal_lookalike_domains_are_custom(self, url):
-        """Substring lookalikes of known portal domains are not portals."""
         assert detect_portal(url) == "custom"
 
     def test_detect_portal_mixed_case_host(self):
-        """Host matching is case-insensitive."""
         assert detect_portal("https://Boards.Greenhouse.IO/jobs") == "greenhouse"
 
     def test_detect_portal_trailing_dot_and_port(self):
-        """Trailing dot on host and explicit port still match."""
         assert detect_portal("https://boards.greenhouse.io.:443/jobs") == "greenhouse"
 
     def test_detect_portal_userinfo(self):
-        """Userinfo in netloc does not hide the host."""
         url = "https://user:pass@boards.greenhouse.io/jobs"  # pragma: allowlist secret
         assert detect_portal(url) == "greenhouse"
 
     def test_detect_portal_empty_hostname(self):
-        """Relative URL without host falls back to custom without raising."""
         assert detect_portal("/relative/path") == "custom"
 
     def test_detect_portal_apex_domain(self):
-        """Apex domain itself is a portal match."""
         assert detect_portal("https://greenhouse.io/jobs") == "greenhouse"
 
     def test_extract_portal_id_greenhouse(self):
