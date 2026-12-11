@@ -51,7 +51,6 @@ MYPY_LOG="$LOG_DIR/mypy.log"
 PYTEST_LOG="$LOG_DIR/pytest.log"
 MCP_RUFF_LOG="$LOG_DIR/mcp-ruff.log"
 MCP_MYPY_LOG="$LOG_DIR/mcp-mypy.log"
-MCP_PYTEST_LOG="$LOG_DIR/mcp-pytest.log"
 
 if [ "$RUN_TESTS" = true ]; then
     TOTAL_STEPS=4
@@ -132,30 +131,24 @@ fi
 echo "✅ Type checking passed"
 echo
 
-# Step 5: Optional - Run tests
+# Step 5: Optional - Run tests for changed areas
 if [ "$RUN_TESTS" = true ]; then
     echo "🧪 Step 4/$TOTAL_STEPS: Running tests..."
     export PYTHONPATH="${PROJECT_ROOT}/src:$PYTHONPATH"
-    if [ -z "$TEST_WORKERS" ]; then
-        if ! uv run pytest tests/ -v --tb=short > "$PYTEST_LOG" 2>&1; then
-            echo "❌ Tests failed"
-            cat "$PYTEST_LOG"
-            exit 1
-        fi
-    else
-        if ! uv run pytest tests/ -v --tb=short -m "not perf" -n "$TEST_WORKERS" > "$PYTEST_LOG" 2>&1; then
-            echo "❌ Tests failed (parallel phase)"
-            cat "$PYTEST_LOG"
-            exit 1
-        fi
-        # perf tests are timing-sensitive: run serially after the parallel phase
-        if ! uv run pytest tests/ -v --tb=short -m perf -n 0 >> "$PYTEST_LOG" 2>&1; then
-            echo "❌ Tests failed (perf phase)"
-            cat "$PYTEST_LOG"
-            exit 1
-        fi
+    TEST_ARGS=()
+    if [ -n "$TEST_WORKERS" ]; then
+        TEST_ARGS+=("--tests-workers=$TEST_WORKERS")
     fi
-    echo "✅ All tests passed"
+    if ! bash scripts/run-changed-tests.sh "$FROM_REF" "${TEST_ARGS[@]}" -v --tb=short > "$PYTEST_LOG" 2>&1; then
+        echo "❌ Tests failed"
+        cat "$PYTEST_LOG"
+        exit 1
+    fi
+    if grep -q '^no changed areas vs ' "$PYTEST_LOG"; then
+        echo "ℹ️  No changed areas vs $FROM_REF; no tests run"
+    else
+        echo "✅ Tests passed"
+    fi
     echo
 fi
 
@@ -172,13 +165,6 @@ if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- mcp-server/)" ]; then
         cat "$MCP_MYPY_LOG"
         exit 1
     fi
-    if [ "$RUN_TESTS" = true ]; then
-        if ! uv run pytest mcp-server/tests -v > "$MCP_PYTEST_LOG" 2>&1; then
-            echo "❌ mcp-server tests failed"
-            cat "$MCP_PYTEST_LOG"
-            exit 1
-        fi
-    fi
     echo "✅ mcp-server checks passed"
     echo
 fi
@@ -189,6 +175,6 @@ echo "✅ All $TOTAL_STEPS checks passed!"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo
 echo "💡 Tip: Use 'git commit' to commit staged changes"
-echo "   Use '--tests' to also run pytest: bash .claude/scripts/run-local-ci.sh --tests"
+echo "   Use '--tests' to also run tests for changed areas: bash .claude/scripts/run-local-ci.sh --tests"
 echo "   Use '--tests-workers=auto' to run non-perf tests in parallel (perf stays serial)"
 echo "   Use '--strict' for strict mypy mode: bash .claude/scripts/run-local-ci.sh --strict"

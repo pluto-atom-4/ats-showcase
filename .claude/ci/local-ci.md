@@ -36,10 +36,11 @@ bash .claude/scripts/run-local-ci.sh --strict
 
 ### Optional: Tests
 - Only if `--tests` flag used
-- Runs pytest with coverage report
+- Runs `scripts/run-changed-tests.sh` against the merge-base: tests only areas changed in committed work
+- Runs nothing when only `tests/` or `scripts/` changed (prints "no changed areas")
 - Required before merge
 - `--tests-workers=N|auto` implies `--tests`: runs `-m "not perf" -n N`, then `-m perf -n 0`
-- Default stays serial (`pytest tests/`). On low-core machines parallel plus a serial perf phase can be slower
+- Default is serial. On low-core machines parallel plus a serial perf phase can be slower
 - Invalid N exits 1 before any check runs
 
 ### Optional: Strict Mode
