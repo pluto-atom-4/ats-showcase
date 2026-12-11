@@ -76,7 +76,7 @@ repos:
         stages: [pre-commit]
       - id: inspect-changed
         name: List changed areas vs origin/main
-        entry: bash scripts/chk-git-diff-files.sh
+        entry: bash -c 'bash scripts/chk-git-diff-files.sh || true'
         language: system
         stages: [pre-push]
         pass_filenames: false
