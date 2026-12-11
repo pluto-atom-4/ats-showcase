@@ -14,6 +14,7 @@ CHK_SCRIPT = REPO_ROOT / "scripts" / "chk-git-diff-files.sh"
 STUB = """#!/bin/bash
 printf '%s|%s|%s\\n' "$(basename "$0")" "$(pwd -P)" "$*" >> "$STUB_LOG"
 [ "$(basename "$0")" = "${STUB_FAIL:-}" ] && exit 1
+if [ -n "${STUB_MATCH:-}" ] && [[ "$*" == *"$STUB_MATCH"* ]]; then exit "${STUB_CODE:-1}"; fi
 exit 0
 """
 
@@ -148,14 +149,19 @@ def _run(
     *args: str,
     base: str = "main",
     fail: str | None = None,
+    match: str | None = None,
+    code: int = 1,
 ) -> tuple[subprocess.CompletedProcess[str], list[Call]]:
     log = tmp_path / "stub.log"
     log.write_text("")
-    env = {k: v for k, v in os.environ.items() if k not in ("PWD", "STUB_FAIL")}
+    env = {k: v for k, v in os.environ.items() if k not in ("PWD", "STUB_FAIL", "STUB_MATCH", "STUB_CODE")}
     env["PATH"] = f"{stub_bin}{os.pathsep}{env['PATH']}"
     env["STUB_LOG"] = str(log)
     if fail is not None:
         env["STUB_FAIL"] = fail
+    if match is not None:
+        env["STUB_MATCH"] = match
+        env["STUB_CODE"] = str(code)
     proc = subprocess.run(
         ["bash", str(RUN_SCRIPT), base, *args],
         cwd=repo,
@@ -244,3 +250,80 @@ def test_failing_pytest_does_not_stop_other_pytest_suite(repo: Path, tmp_path: P
         Call("uv", ".", "run pytest mcp-server/tests"),
         Call("uv", ".", "run pytest tests/cli"),
     ]
+
+
+PARALLEL = "-m not perf -n"
+SERIAL = "-m perf -n 0"
+
+
+def test_tests_workers_runs_parallel_then_serial_perf_phase(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=3")
+    assert proc.returncode == 0
+    assert calls == [
+        Call("uv", ".", f"run pytest tests/cli {PARALLEL} 3"),
+        Call("uv", ".", f"run pytest tests/cli {SERIAL}"),
+    ]
+
+
+def test_tests_workers_applies_to_mcp_server_target(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"mcp-server/server.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=auto")
+    assert proc.returncode == 0
+    assert calls == [
+        Call("uv", ".", f"run pytest mcp-server/tests {PARALLEL} auto"),
+        Call("uv", ".", f"run pytest mcp-server/tests {SERIAL}"),
+    ]
+
+
+def test_tests_workers_forwards_extra_pytest_args_to_both_phases(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=2", "-v", "--tb=short")
+    assert proc.returncode == 0
+    assert calls == [
+        Call("uv", ".", f"run pytest tests/cli {PARALLEL} 2 -v --tb=short"),
+        Call("uv", ".", f"run pytest tests/cli {SERIAL} -v --tb=short"),
+    ]
+
+
+@pytest.mark.parametrize("match", [PARALLEL, SERIAL])
+def test_tests_workers_tolerates_exit_5_no_tests_collected(
+    repo: Path, tmp_path: Path, stub_bin: Path, match: str
+) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=2", match=match, code=5)
+    assert proc.returncode == 0
+    assert len(calls) == 2
+
+
+def test_tests_workers_parallel_failure_stops_before_perf_phase(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=2", match=PARALLEL, code=1)
+    assert proc.returncode == 1
+    assert calls == [Call("uv", ".", f"run pytest tests/cli {PARALLEL} 2")]
+
+
+def test_tests_workers_perf_failure_fails_script(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=2", match=SERIAL, code=1)
+    assert proc.returncode == 1
+    assert calls == [
+        Call("uv", ".", f"run pytest tests/cli {PARALLEL} 2"),
+        Call("uv", ".", f"run pytest tests/cli {SERIAL}"),
+    ]
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "abc", "", "01", "2.5"])
+def test_invalid_tests_workers_exits_2_with_usage(repo: Path, tmp_path: Path, stub_bin: Path, value: str) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin, f"--tests-workers={value}")
+    assert proc.returncode == 2
+    assert "Usage:" in proc.stderr
+    assert calls == []
+
+
+def test_no_tests_workers_option_runs_single_unmarked_pytest(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"src/cli.py": "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin)
+    assert proc.returncode == 0
+    assert calls == [Call("uv", ".", "run pytest tests/cli")]

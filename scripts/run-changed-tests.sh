@@ -1,10 +1,45 @@
 #!/usr/bin/env bash
-# Usage: run-changed-tests.sh [base-ref] [pytest args...]
+# Usage: run-changed-tests.sh [base-ref] [--tests-workers=N|auto] [pytest args...]
 set -euo pipefail
 
 base="${1:-origin/main}"
 [ $# -gt 0 ] && shift
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+TEST_WORKERS=""
+pytest_args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tests-workers=*)
+      TEST_WORKERS="${1#--tests-workers=}"
+      if ! [[ "$TEST_WORKERS" =~ ^([1-9][0-9]*|auto)$ ]]; then
+        echo "Invalid --tests-workers value: '$TEST_WORKERS' (use a positive integer or 'auto')" >&2
+        echo "Usage: run-changed-tests.sh [base-ref] [--tests-workers=N|auto] [pytest args...]" >&2
+        exit 2
+      fi
+      ;;
+    *) pytest_args+=("$1") ;;
+  esac
+  shift
+done
+
+# pytest exits 5 when nothing was collected; a narrowed target may have no perf tests
+pytest_phase() {
+  local rc=0
+  uv run pytest "$@" || rc=$?
+  [ "$rc" -eq 5 ] && return 0
+  return "$rc"
+}
+
+run_pytest() {
+  if [ -z "$TEST_WORKERS" ]; then
+    uv run pytest "$@" "${pytest_args[@]}"
+    return
+  fi
+  pytest_phase "$@" -m "not perf" -n "$TEST_WORKERS" "${pytest_args[@]}" || return 1
+  # perf tests are timing-sensitive, so they run serially after the parallel phase
+  pytest_phase "$@" -m perf -n 0 "${pytest_args[@]}"
+}
 
 areas_out="$(bash "$here/chk-git-diff-files.sh" "$base")" || exit $?
 [ -z "$areas_out" ] && { echo "no changed areas vs $base"; exit 0; }
@@ -18,7 +53,7 @@ run_all_tests=0
 for area in "${areas[@]}"; do
   case "$area" in
     ats-tui) (cd ats-tui && cargo test --locked) || failed=1 ;;
-    mcp-server) uv run pytest mcp-server/tests "$@" || failed=1 ;;
+    mcp-server) run_pytest mcp-server/tests || failed=1 ;;
     src/*)
       mod="${area#src/}"
       [ "$mod" = formatters ] && mod=formatter
@@ -38,6 +73,6 @@ fi
 if [ ${#test_targets[@]} -gt 0 ]; then
   mapfile -t test_targets < <(printf '%s\n' "${test_targets[@]}" | sort -u)
   printf 'testing: %s\n' "${test_targets[@]}"
-  uv run pytest "${test_targets[@]}" "$@" || failed=1
+  run_pytest "${test_targets[@]}" || failed=1
 fi
 exit "$failed"
