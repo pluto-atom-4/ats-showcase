@@ -185,7 +185,7 @@
     "cacheTTL": 3600
   },
   "modelFallback": [
-    "claude-haiku-4-5-20251001"
+    "claude-haiku-5-5"
   ],
   "costControls": {
     "dailyTokenLimit": 2000000,
