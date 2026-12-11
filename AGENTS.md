@@ -32,7 +32,7 @@ Multi-agent coordination framework for ATS Showcase: role boundaries + escalatio
 ## Claude Model Configuration
 
 **Source of Truth:** `.claude/agents/{role}.md` frontmatter
-**Global Default:** `.claude/settings.json` → `claude-haiku-4-5-20251001`
+**Global Default:** `.claude/settings.json` → `claude-haiku-5-5`
 
 | Role | Model | Budget | Source |
 |------|-------|--------|--------|

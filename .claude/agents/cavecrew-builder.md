@@ -1,7 +1,7 @@
 ---
 name: cavecrew-builder
 description: "Execute an approved single-issue cleanup: surgical dead-code deletion and commented-out block removal, limited to 2 files"
-model: claude-haiku-4-5 # Matches AGENTS.md Builder model
+model: claude-haiku-5-5 # Matches AGENTS.md Builder model
 tools:
   - Read
   - Edit
