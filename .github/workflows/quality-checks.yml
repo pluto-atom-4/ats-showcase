@@ -10,6 +10,9 @@ on:
     types: [opened, synchronize, reopened, edited]
     paths-ignore: ["ats-tui/**", "mcp-server/**"]
 
+permissions:
+  contents: read
+
 jobs:
   changes:
     name: Detect docs-only change
