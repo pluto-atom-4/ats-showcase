@@ -25,9 +25,13 @@ done
 
 # pytest exits 5 when nothing was collected; a narrowed target may have no perf tests
 pytest_phase() {
-  local rc=0
+  local name="$1" rc=0
+  shift
   uv run pytest "$@" || rc=$?
   [ "$rc" -eq 5 ] && return 0
+  if [ "$rc" -ne 0 ]; then
+    echo "Tests failed ($name phase)"
+  fi
   return "$rc"
 }
 
@@ -36,9 +40,9 @@ run_pytest() {
     uv run pytest "$@" "${pytest_args[@]}"
     return
   fi
-  pytest_phase "$@" -m "not perf" -n "$TEST_WORKERS" "${pytest_args[@]}" || return 1
+  pytest_phase parallel "$@" -m "not perf" -n "$TEST_WORKERS" "${pytest_args[@]}" || return 1
   # perf tests are timing-sensitive, so they run serially after the parallel phase
-  pytest_phase "$@" -m perf -n 0 "${pytest_args[@]}"
+  pytest_phase perf "$@" -m perf -n 0 "${pytest_args[@]}"
 }
 
 areas_out="$(bash "$here/chk-git-diff-files.sh" "$base")" || exit $?

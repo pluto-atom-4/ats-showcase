@@ -300,6 +300,7 @@ def test_tests_workers_parallel_failure_stops_before_perf_phase(repo: Path, tmp_
     _write_commit(repo, {"src/cli.py": "x\n"}, "change")
     proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=2", match=PARALLEL, code=1)
     assert proc.returncode == 1
+    assert "Tests failed (parallel phase)" in proc.stdout
     assert calls == [Call("uv", ".", f"run pytest tests/cli {PARALLEL} 2")]
 
 
@@ -307,6 +308,7 @@ def test_tests_workers_perf_failure_fails_script(repo: Path, tmp_path: Path, stu
     _write_commit(repo, {"src/cli.py": "x\n"}, "change")
     proc, calls = _run(repo, tmp_path, stub_bin, "--tests-workers=2", match=SERIAL, code=1)
     assert proc.returncode == 1
+    assert "Tests failed (perf phase)" in proc.stdout
     assert calls == [
         Call("uv", ".", f"run pytest tests/cli {PARALLEL} 2"),
         Call("uv", ".", f"run pytest tests/cli {SERIAL}"),
