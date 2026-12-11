@@ -40,6 +40,33 @@ class TestUrlUtils:
         url = "https://example.com/careers"
         assert detect_portal(url) == "custom"
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://evilgreenhouse.io/careers",
+            "https://notlever.co/jobs",
+            "https://myworkdayjobs.com.attacker.io/x",
+        ],
+    )
+    def test_detect_portal_lookalike_domains_are_custom(self, url):
+        assert detect_portal(url) == "custom"
+
+    def test_detect_portal_mixed_case_host(self):
+        assert detect_portal("https://Boards.Greenhouse.IO/jobs") == "greenhouse"
+
+    def test_detect_portal_trailing_dot_and_port(self):
+        assert detect_portal("https://boards.greenhouse.io.:443/jobs") == "greenhouse"
+
+    def test_detect_portal_userinfo(self):
+        url = "https://user:pass@boards.greenhouse.io/jobs"  # pragma: allowlist secret
+        assert detect_portal(url) == "greenhouse"
+
+    def test_detect_portal_empty_hostname(self):
+        assert detect_portal("/relative/path") == "custom"
+
+    def test_detect_portal_apex_domain(self):
+        assert detect_portal("https://greenhouse.io/jobs") == "greenhouse"
+
     def test_extract_portal_id_greenhouse(self):
         """Extract Greenhouse job ID from URL."""
         url = "https://carbonrobotics.com/job-openings?gh_jid=4673637006"
