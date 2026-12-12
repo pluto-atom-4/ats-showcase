@@ -9,7 +9,7 @@ Mapping is manual; no automated check enforces it.
 | `tests/browser` | `src/browser/` | |
 | `tests/cli` | `src/cli.py` | Single module, not a package |
 | `tests/config` | `src/config/` | |
-| `tests/formatter` | `src/formatters/` | Renamed to `tests/formatters` by #1329 |
+| `tests/formatter` | `src/formatters/` | Planned rename to `tests/formatters` (#1329) |
 | `tests/id_generation` | `src/id_generation/` | |
 | `tests/integrity` | `src/integrity/` | |
 | `tests/llm` | `src/llm/` | |
