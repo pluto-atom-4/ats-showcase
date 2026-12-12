@@ -54,7 +54,7 @@ ROUTING_CASES = [
     ),
     (
         ["src/formatters/view.py"],
-        [Call("uv", ".", "run pytest tests/formatter")],
+        [Call("uv", ".", "run pytest tests/formatters")],
     ),
     (
         ["src/assessment/assessor.py"],
@@ -117,7 +117,7 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "init", "-q", "-b", "main")
     _write_commit(root, {"README.md": "base\n"}, "base")
     _git(root, "checkout", "-q", "-b", "feature")
-    for test_dir in ("assessment", "cli", "formatter", "verification"):
+    for test_dir in ("assessment", "cli", "formatters", "verification"):
         (root / "tests" / test_dir).mkdir(parents=True)
     return root
 
