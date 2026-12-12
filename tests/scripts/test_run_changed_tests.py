@@ -36,6 +36,7 @@ CHK_CASES = [
     (["src/verification/deep/nested/x.py"], ["src/verification"]),
     (["src/cli.py"], ["src/cli"]),
     (["src/formatters/view.py"], ["src/formatters"]),
+    (["src/__init__.py"], []),
     (
         ["src/cli.py", "src/assessment/a.py", "src/assessment/b.py"],
         ["src/assessment", "src/cli"],
