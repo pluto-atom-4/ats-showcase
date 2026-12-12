@@ -11,6 +11,12 @@ SUPPORTED_MODELS: Dict[str, Tuple[str, float, float]] = {
         0.10,
         0.50,
     ),
+    # Stored job_assessments rows reference this ID; do not drop it.
+    "claude-haiku-4-5-20251001": (
+        "claude-haiku-4-5-20251001",
+        0.80,
+        4.00,
+    ),
     "claude-sonnet-5": (
         "claude-sonnet-5",
         3.0,

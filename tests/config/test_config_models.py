@@ -14,6 +14,8 @@ from src.config.models import (
     resolve_model_alias,
     validate_model,
 )
+from src.storage.assessment_store import AssessmentStore
+from src.storage.job_store import JobStore
 
 
 class TestModelConfiguration:
@@ -158,6 +160,46 @@ class TestCalculateHaiku55Cost:
     def test_us_only_geo_adds_ten_percent(self):
         """US-only geo multiplies cost by 1.1."""
         assert calculate_haiku_5_5_cost(1000, 500, us_only_geo=True) == pytest.approx(0.00035 * 1.1)
+
+
+LEGACY_HAIKU_MODEL = "claude-haiku-4-5-20251001"
+
+
+class TestLegacyHaikuPricing:
+    """Stored rows from the legacy Haiku ID keep their original flat $0.80/$4.00 cost."""
+
+    def test_legacy_pricing_is_flat_and_not_an_alias(self):
+        """Legacy ID prices at $0.80/$4.00 per 1M and is not reachable via haiku-5-5."""
+        assert get_model_pricing(LEGACY_HAIKU_MODEL) == (0.80, 4.00)
+        assert LEGACY_HAIKU_MODEL not in MODEL_ALIASES.values()
+        assert resolve_model_alias("haiku") == "claude-haiku-5-5"
+
+    def test_legacy_cost_uses_flat_rate_not_tiered(self):
+        """200k in at $0.80 + 1k out at $4.00 = $0.164, not the 5.5 tiered $0.1025."""
+        assert calculate_model_cost(LEGACY_HAIKU_MODEL, 200_000, 1_000) == pytest.approx(0.164)
+
+    def test_haiku_5_5_base_rate_unchanged(self):
+        """claude-haiku-5-5 still prices at $0.10/$0.50 base tier."""
+        assert get_model_pricing("claude-haiku-5-5") == (0.10, 0.50)
+        assert calculate_model_cost("claude-haiku-5-5", 1_000, 500) == pytest.approx(0.00035)
+
+    def test_cost_comparison_report_accepts_legacy_row(self, tmp_path):
+        """A job_assessments row with the legacy model ID does not raise in the cost report."""
+        db_path = str(tmp_path / "legacy.db")
+        AssessmentStore(db_path)
+        store = JobStore(db_path)
+        store.add_job(job_id="job_legacy", title="Job", company="Co", preprocessing_version="v1.0", tokens=1000)
+        conn = store.conn
+        assert conn is not None
+        conn.execute(
+            "INSERT INTO job_assessments (job_id, model) VALUES (?, ?)",
+            ("job_legacy", LEGACY_HAIKU_MODEL),
+        )
+        conn.commit()
+
+        report = store.get_cost_comparison_report()
+
+        assert report.weighted_token_rate_v1_0_usd_per_1m == pytest.approx(0.80)
 
 
 class TestCalculateModelCost:
