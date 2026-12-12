@@ -105,6 +105,7 @@ def store_with_sample_assessments(temp_db: str) -> AssessmentStore:
     return store
 
 
+@pytest.mark.integration
 def test_export_basic(store_with_sample_assessments: AssessmentStore) -> None:
     """Test basic export with default options."""
     with patch("src.cli.AssessmentStore") as mock_store_cls:
@@ -124,6 +125,7 @@ def test_export_basic(store_with_sample_assessments: AssessmentStore) -> None:
             assert "3" in report_content
 
 
+@pytest.mark.integration
 def test_export_with_min_score(store_with_sample_assessments: AssessmentStore) -> None:
     """Test export with score filter."""
     with patch("src.cli.AssessmentStore") as mock_store_cls:
@@ -165,6 +167,7 @@ def test_export_with_max_score(store_with_sample_assessments: AssessmentStore) -
             assert "WebDev Inc" in report_content
 
 
+@pytest.mark.integration
 def test_export_sort_by_company(store_with_sample_assessments: AssessmentStore) -> None:
     """Test export with company sorting."""
     with patch("src.cli.AssessmentStore") as mock_store_cls:
@@ -274,6 +277,7 @@ def test_export_invalid_template() -> None:
         assert result.exit_code in (1, 2)
 
 
+@pytest.mark.integration
 def test_export_file_creation(store_with_sample_assessments: AssessmentStore) -> None:
     """Test that export creates output file."""
     with patch("src.cli.AssessmentStore") as mock_store_cls:
@@ -363,6 +367,7 @@ def test_export_excludes_recommendations(
             assert result.exit_code in (0, 2)
 
 
+@pytest.mark.integration
 def test_export_from_date(store_with_sample_assessments: AssessmentStore) -> None:
     """Test export with from_date filter."""
     with patch("src.cli.AssessmentStore") as mock_store_cls:
@@ -416,6 +421,7 @@ def test_export_invalid_date_format() -> None:
         assert "Invalid date format" in output or "date" in output.lower()
 
 
+@pytest.mark.integration
 def test_export_output_summary(store_with_sample_assessments: AssessmentStore) -> None:
     """Test that export shows summary in output."""
     with patch("src.cli.AssessmentStore") as mock_store_cls:

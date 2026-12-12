@@ -109,6 +109,7 @@ def sample_preprocessed_job_2() -> dict[str, Any]:
     }
 
 
+@pytest.mark.integration
 def test_assess_single_job(
     temp_cv_file: str, mock_assessor_result: dict[str, Any], sample_preprocessed_job: dict[str, Any]
 ) -> None:
@@ -141,6 +142,7 @@ def test_assess_single_job(
         assert "Assessment Summary" in result.stdout or "Assessment complete" in result.stdout
 
 
+@pytest.mark.integration
 def test_assess_multiple_jobs(
     temp_cv_file: str,
     mock_assessor_result: dict[str, Any],
@@ -175,6 +177,7 @@ def test_assess_multiple_jobs(
         assert "✅ [2/2]" in result.stdout
 
 
+@pytest.mark.integration
 def test_assess_cost_tracking(
     temp_cv_file: str, mock_assessor_result: dict[str, Any], sample_preprocessed_job: dict[str, Any]
 ) -> None:
@@ -358,6 +361,7 @@ def test_assess_single_job_persists_result_metadata_model(
     assert store.save_assessment.call_args.kwargs["model"] == "claude-3-5-sonnet-20241022"
 
 
+@pytest.mark.integration
 def test_assess_single_job_writes_model_column(
     tmp_path: Any, mock_assessor_result: dict[str, Any], sample_preprocessed_job: dict[str, Any]
 ) -> None:

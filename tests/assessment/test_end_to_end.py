@@ -80,6 +80,7 @@ def sample_jobs() -> List[dict[str, Any]]:
 class TestFullPipeline:
     """Test complete workflow: crawl → preprocess → verify → assess → export."""
 
+    @pytest.mark.integration
     @patch("src.assessment.assessor.Preprocessor")
     @patch("src.assessment.assessor.LLMProvider")
     def test_crawl_to_export_success(
@@ -128,6 +129,7 @@ class TestFullPipeline:
         assert result["assessment"]["overall_score"] == 85
         assert result["entity_score"]["overall_entity_score"] > 0
 
+    @pytest.mark.integration
     @patch("src.assessment.assessor.Preprocessor")
     @patch("src.assessment.assessor.LLMProvider")
     def test_crawl_produces_jobs_in_db(
@@ -145,6 +147,7 @@ class TestFullPipeline:
         assert sample_jobs[0]["title"] == "Senior Python Developer"
         assert sample_jobs[0]["company"] == "TechCorp"
 
+    @pytest.mark.integration
     def test_preprocess_creates_chunks(self, sample_jobs: List[dict[str, Any]]) -> None:
         """Preprocessing creates semantic chunks with token counts."""
         from src.assessment.data_reshaper import DataReshaper
@@ -158,6 +161,7 @@ class TestFullPipeline:
         assert all(isinstance(chunk, str) for chunk in chunks)
         assert sum(len(chunk.split()) for chunk in chunks) > 0
 
+    @pytest.mark.integration
     @patch("src.assessment.assessor.Preprocessor")
     @patch("src.assessment.assessor.LLMProvider")
     def test_assess_stores_results(
@@ -201,6 +205,7 @@ class TestFullPipeline:
 class TestDatabasePersistence:
     """Test database operations and state transitions."""
 
+    @pytest.mark.integration
     def test_job_status_transitions(self, sample_jobs: List[dict[str, Any]]) -> None:
         """Job status transitions: pending → confirmed → assessed."""
         job = sample_jobs[0].copy()
@@ -214,11 +219,13 @@ class TestDatabasePersistence:
         job["status"] = "assessed"
         assert job["status"] == "assessed"
 
+    @pytest.mark.integration
     def test_cost_tracking_accumulated(self, sample_jobs: List[dict[str, Any]]) -> None:
         """Cost metrics accumulate across multiple job assessments."""
         total_jobs = len(sample_jobs)
         assert total_jobs == 3
 
+    @pytest.mark.integration
     def test_assessment_retrieval(self, sample_jobs: List[dict[str, Any]]) -> None:
         """Query assessed jobs by criteria."""
         job_id = sample_jobs[0]["job_id"]
@@ -227,6 +234,7 @@ class TestDatabasePersistence:
         assert job is not None
         assert job["job_id"] == job_id
 
+    @pytest.mark.integration
     def test_re_assess_same_job(
         self,
         sample_jobs: List[dict[str, Any]],
@@ -240,6 +248,7 @@ class TestDatabasePersistence:
         assert first_job["job_id"] == second_job["job_id"]
         assert first_job == second_job
 
+    @pytest.mark.integration
     def test_job_rejection_skips_assessment(self, sample_jobs: List[dict[str, Any]]) -> None:
         """Rejected jobs are not assessed."""
         job = sample_jobs[0].copy()
