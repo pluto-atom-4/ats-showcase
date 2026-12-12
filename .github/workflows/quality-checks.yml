@@ -5,10 +5,10 @@ on:
     branches: [main, develop]
     # ats-tui/ is covered by rust.yml and mcp-server/ by mcp-server.yml; required check Quality Assurance (3.12) does not report for changes only there
     paths-ignore: ["ats-tui/**", "mcp-server/**"]
+  # No paths-ignore on pull_request: required check Quality Assurance (3.12) must report on every PR.
   pull_request:
     branches: [main, develop]
     types: [opened, synchronize, reopened, edited]
-    paths-ignore: ["ats-tui/**", "mcp-server/**"]
 
 permissions:
   contents: read
@@ -62,6 +62,7 @@ jobs:
                   tests/*)
                     core=true ;;
                   *.md|docs/*|LICENSE*|.claude/*|.secrets.baseline) ;;
+                  ats-tui/*|mcp-server/*) ;;
                   *)
                     core=true ;;
                 esac
