@@ -6,6 +6,7 @@ Tests Haiku 4.5 vs Sonnet 5 vs Opus 4.8 on sample jobs.
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -249,6 +250,7 @@ def load_first_job_chunks() -> list[str]:
 
 
 @pytest.mark.integration
+@pytest.mark.skipif(os.environ.get("GITHUB_ACTIONS") == "true", reason="live LLM call, local only")
 def test_model_comparison(tmp_path):
     """Run model comparison on real CV + job data.
     narrow str | None for mypy when pytest is untyped (pre-commit env)

@@ -18,6 +18,7 @@ from src.parsers.html_to_markdown import clean_html
 class TestCleanHtmlFullPipeline:
     """Test clean_html with full 6-step pipeline."""
 
+    @pytest.mark.integration
     def test_clean_html_markitdown_path(self) -> None:
         """Full pipeline using MarkItDown path."""
         html = "<h1>Senior Developer</h1><p>Equal Opportunity Employer.</p>"
@@ -27,6 +28,7 @@ class TestCleanHtmlFullPipeline:
         assert "Equal Opportunity" not in result
         assert isinstance(result, str)
 
+    @pytest.mark.integration
     def test_clean_html_beautifulsoup_fallback(self) -> None:
         """Full pipeline with BeautifulSoup fallback (if MarkItDown fails)."""
         html = "<div><p>Content here</p></div>"
@@ -55,6 +57,7 @@ class TestCleanHtmlFullPipeline:
         assert "Python" in result_with_headers
         assert "Python" in result_without_headers
 
+    @pytest.mark.integration
     def test_clean_html_with_skip_categories(self) -> None:
         """Boilerplate categories can be skipped."""
         html = "<p>Salary: $100K. We are committed to diversity.</p>"
@@ -65,6 +68,7 @@ class TestCleanHtmlFullPipeline:
         result = clean_html(html, skip_boilerplate_categories={"company_boilerplate"})
         assert "committed" in result.lower()
 
+    @pytest.mark.integration
     def test_clean_html_whitespace_normalization(self) -> None:
         """Multiple spaces/newlines are collapsed to single."""
         html = "<p>Senior   Developer   with   experience.</p>"

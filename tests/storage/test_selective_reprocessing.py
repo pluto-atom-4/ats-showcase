@@ -22,6 +22,7 @@ def temp_db() -> Generator[str, None, None]:
 class TestJobStoreSelectiveFiltering:
     """Test selective filtering methods in JobStore (Phase 3C)."""
 
+    @pytest.mark.integration
     def test_get_jobs_for_reprocessing_basic_version_filter(self, temp_db: str) -> None:
         """Test basic version filtering returns only v1.0 jobs."""
         store = JobStore(temp_db)
@@ -91,6 +92,7 @@ class TestJobStoreSelectiveFiltering:
 
         store.close()
 
+    @pytest.mark.integration
     def test_get_jobs_for_reprocessing_age_filter(self, temp_db: str) -> None:
         """Test age filtering returns only jobs preprocessed N+ days ago."""
         store = JobStore(temp_db)
@@ -122,6 +124,7 @@ class TestJobStoreSelectiveFiltering:
 
         store.close()
 
+    @pytest.mark.integration
     def test_get_jobs_for_reprocessing_token_filter(self, temp_db: str) -> None:
         """Test token filtering returns only high-token jobs."""
         store = JobStore(temp_db)
@@ -139,6 +142,7 @@ class TestJobStoreSelectiveFiltering:
 
         store.close()
 
+    @pytest.mark.integration
     def test_get_jobs_for_reprocessing_company_filter(self, temp_db: str) -> None:
         """Test company filtering restricts to specific companies."""
         store = JobStore(temp_db)
@@ -156,6 +160,7 @@ class TestJobStoreSelectiveFiltering:
 
         store.close()
 
+    @pytest.mark.integration
     def test_get_jobs_for_reprocessing_combined_filters(self, temp_db: str) -> None:
         """Test combining multiple filters (age + token + company)."""
         store = JobStore(temp_db)
@@ -333,6 +338,7 @@ class TestJobStoreSelectiveFiltering:
 class TestSelectiveFilteringIntegration:
     """Integration tests for realistic re-preprocessing workflows."""
 
+    @pytest.mark.integration
     def test_gradual_migration_workflow(self, temp_db: str) -> None:
         """Test realistic gradual migration: old v1.0 jobs in batches."""
         store = JobStore(temp_db)
@@ -369,6 +375,7 @@ class TestSelectiveFilteringIntegration:
 
         store.close()
 
+    @pytest.mark.integration
     def test_ab_testing_high_value_jobs(self, temp_db: str) -> None:
         """Test A/B testing: select high-token jobs from specific companies."""
         store = JobStore(temp_db)
@@ -397,6 +404,7 @@ class TestSelectiveFilteringIntegration:
 
         store.close()
 
+    @pytest.mark.integration
     def test_token_optimization_targets(self, temp_db: str) -> None:
         """Test identifying jobs with maximum token savings potential."""
         store = JobStore(temp_db)

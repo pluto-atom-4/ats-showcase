@@ -100,6 +100,7 @@ def test_db(tmp_path):
     return db_path
 
 
+@pytest.mark.integration
 def test_integrity_check_empty_db(test_db):
     """Check command should work with empty database."""
     result = runner.invoke(app, ["integrity", "check", "--db", test_db])
@@ -108,6 +109,7 @@ def test_integrity_check_empty_db(test_db):
     assert "Total Issues" in result.stdout
 
 
+@pytest.mark.integration
 def test_integrity_check_with_orphan(test_db):
     """Check command should detect orphaned assessments."""
     conn = AssessmentStore(test_db).conn
@@ -126,6 +128,7 @@ def test_integrity_check_with_orphan(test_db):
     assert "1" in result.stdout
 
 
+@pytest.mark.integration
 def test_integrity_check_json_format(test_db):
     """Check command should support JSON format."""
     result = runner.invoke(app, ["integrity", "check", "--format", "json", "--db", test_db])
@@ -144,6 +147,7 @@ def test_integrity_check_json_format(test_db):
         assert "integrity check" in result.stdout.lower() or "{" in result.stdout
 
 
+@pytest.mark.integration
 def test_integrity_check_save_to_file(test_db, tmp_path):
     """Check command should save report to file."""
     output_file = str(tmp_path / "report.md")
@@ -153,6 +157,7 @@ def test_integrity_check_save_to_file(test_db, tmp_path):
     assert "Database Integrity Report" in Path(output_file).read_text()
 
 
+@pytest.mark.integration
 def test_integrity_purge_requires_type(test_db):
     """Purge command should require --type option."""
     result = runner.invoke(app, ["integrity", "purge", "--db", test_db])
@@ -161,6 +166,7 @@ def test_integrity_purge_requires_type(test_db):
     assert "Specify --type" in output
 
 
+@pytest.mark.integration
 def test_integrity_purge_dry_run(test_db):
     """Purge command should show dry-run by default."""
     conn = AssessmentStore(test_db).conn
@@ -179,6 +185,7 @@ def test_integrity_purge_dry_run(test_db):
     assert "Would delete" in result.stdout
 
 
+@pytest.mark.integration
 def test_integrity_purge_requires_force(test_db):
     """Purge command should require --force for actual deletion."""
     conn = AssessmentStore(test_db).conn
@@ -208,6 +215,7 @@ def test_integrity_purge_requires_force(test_db):
     assert "--force" in output
 
 
+@pytest.mark.integration
 def test_integrity_repair_dry_run(test_db):
     """Repair command should show dry-run by default."""
     result = runner.invoke(app, ["integrity", "repair", "--db", test_db])
@@ -215,6 +223,7 @@ def test_integrity_repair_dry_run(test_db):
     assert "[DRY RUN]" in result.stdout or "No safe repairs" in result.stdout
 
 
+@pytest.mark.integration
 def test_integrity_repair_requires_force(test_db):
     """Repair command should require --force for actual repair."""
     result = runner.invoke(app, ["integrity", "repair", "--no-dry-run", "--db", test_db])
@@ -231,6 +240,7 @@ def _write_dupe_fixture(json_dir: Path) -> None:
     (json_dir / "synthetic_jobs.json").write_text(json.dumps(rows), encoding="utf-8")
 
 
+@pytest.mark.integration
 def test_integrity_inspect_duplicates_markdown(tmp_path):
     """inspect-duplicates exits 0 and prints both section headers plus summary."""
     json_dir = tmp_path / "work"
@@ -250,6 +260,7 @@ def test_integrity_inspect_duplicates_markdown(tmp_path):
     assert "duplicate_id_json" in result.stdout
 
 
+@pytest.mark.integration
 def test_integrity_inspect_duplicates_json_format(tmp_path):
     """--format json emits parseable JSON with the same shape as `check --format json`."""
     json_dir = tmp_path / "work"

@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from src.cli import app
@@ -68,12 +69,14 @@ class TestStatsCommand:
         assert "--show-token-usage" in clean_output
         assert "--no-show-token-usage" in clean_output
 
+    @pytest.mark.integration
     def test_stats_empty_db(self, tmp_path: Path) -> None:
         db = tmp_path / "empty.db"
         result = runner.invoke(app, ["stats", "--db", str(db)])
         assert result.exit_code == 0
         assert result.stdout.splitlines() == EMPTY_LINES
 
+    @pytest.mark.integration
     def test_stats_without_flag_hides_token_usage(self, tmp_path: Path) -> None:
         db = tmp_path / "seeded.db"
         _seed_three(db)
@@ -87,6 +90,7 @@ class TestStatsCommand:
             "   Score range:       42 - 93",
         ]
 
+    @pytest.mark.integration
     def test_stats_with_flag_shows_token_usage(self, tmp_path: Path) -> None:
         db = tmp_path / "seeded.db"
         _seed_three(db)
@@ -105,6 +109,7 @@ class TestStatsCommand:
             "   Avg cost/job:   $0.037800",
         ]
 
+    @pytest.mark.integration
     def test_stats_empty_db_with_flag_has_no_token_section(self, tmp_path: Path) -> None:
         db = tmp_path / "empty.db"
         result = runner.invoke(app, ["stats", "--db", str(db), "--show-token-usage"])

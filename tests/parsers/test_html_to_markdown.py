@@ -3,6 +3,8 @@
 import os
 from unittest.mock import patch
 
+import pytest
+
 import src.parsers.html_to_markdown as html_to_markdown_module
 from src.parsers.html_cleaner import HTMLCleaner
 from src.parsers.html_to_markdown import html_to_markdown
@@ -144,6 +146,7 @@ class TestWorkdayHtmlFixtures:
     </ul>
     """
 
+    @pytest.mark.integration
     def test_beautifulsoup_dt_dd_isolation(self) -> None:
         """dt/dd pairs should be on separate lines after BeautifulSoup conversion."""
         from unittest.mock import patch
@@ -160,6 +163,7 @@ class TestWorkdayHtmlFixtures:
         assert "Location" in result
         assert "New York" in result
 
+    @pytest.mark.integration
     def test_normalize_workday_refs(self) -> None:
         """Workday refs like :R69380 should be removed or isolated."""
         from unittest.mock import patch
@@ -203,6 +207,7 @@ class TestWorkdayHtmlFixtures:
             if "---" in stripped:
                 assert stripped == "---", f"Divider not isolated: '{stripped}'"
 
+    @pytest.mark.integration
     def test_extract_sections_with_clean_dividers(self) -> None:
         """_extract_markdown_sections should handle clean dividers."""
         from src.tokenization.preprocessor import Preprocessor
@@ -226,6 +231,7 @@ Lead design and architecture work
         assert "Lead design" in sections["responsibilities"]
         assert "5+ years" in sections["qualifications"]
 
+    @pytest.mark.integration
     def test_end_to_end_workday_jobs(self) -> None:
         """Full pipeline: Workday HTML -> clean sections -> correct entity routing."""
         from src.parsers.html_to_markdown import clean_html
