@@ -333,6 +333,36 @@ def _save_assessment(assessments: AssessmentStore, job_id: str, model: Optional[
 class TestBlendedTokenRates:
     """Blended per-version token rates in the cost comparison report."""
 
+    def test_haiku_job_above_100k_uses_second_tier_rate(self, temp_db: str) -> None:
+        """A 200k-token Haiku job is priced $0.10 (tier 2), so the v1.0 blended rate is $0.50/1M."""
+        # SYNTHETIC: single large Haiku job for tiered-rate coverage
+        store = JobStore(temp_db)
+        assessments = AssessmentStore(temp_db)
+        store.add_job(job_id="v1_big", title="A", preprocessing_version="v1.0", tokens=200_000)
+        _save_assessment(assessments, "v1_big", HAIKU_MODEL)
+
+        report = store.get_cost_comparison_report()
+
+        assert report.weighted_token_rate_v1_0_usd_per_1m == pytest.approx(0.50)
+
+        assessments._close_db()
+        store.close()
+
+    def test_sonnet_job_above_100k_rate_unchanged(self, temp_db: str) -> None:
+        """A 200k-token Sonnet job keeps the flat $3.00/1M rate."""
+        # SYNTHETIC: single large Sonnet job for flat-rate coverage
+        store = JobStore(temp_db)
+        assessments = AssessmentStore(temp_db)
+        store.add_job(job_id="v2_big", title="A", preprocessing_version="v2.0", tokens=200_000)
+        _save_assessment(assessments, "v2_big", SONNET_MODEL)
+
+        report = store.get_cost_comparison_report()
+
+        assert report.weighted_token_rate_v2_0_usd_per_1m == pytest.approx(3.0)
+
+        assessments._close_db()
+        store.close()
+
     def test_mixed_models_per_version_rates_and_savings(self, temp_db: str) -> None:
         """v1.0 rate follows its Haiku assessments; v2.0 rate follows its Sonnet assessments."""
         # SYNTHETIC: jobs and assessment models for blended-rate coverage

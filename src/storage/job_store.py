@@ -4,7 +4,7 @@ import logging
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.config.models import DEFAULT_MODEL, get_model_pricing
+from src.config.models import DEFAULT_MODEL, calculate_model_cost
 from src.storage._init_helpers import initialize_db_common
 from src.storage.cost_models import (
     CostComparisonReport,
@@ -332,13 +332,12 @@ class JobStore:
             )
             rows = cursor.fetchall()
 
-        default_rate = get_model_pricing(DEFAULT_MODEL)[0]
         weighted_sum: Dict[str, float] = {"v1.0": 0.0, "v2.0": 0.0}
         token_sum: Dict[str, int] = {"v1.0": 0, "v2.0": 0}
         for version, tokens, model in rows:
             job_tokens = tokens or 0
-            rate = get_model_pricing(model)[0] if model else default_rate
-            weighted_sum[version] += job_tokens * rate
+            job_cost = calculate_model_cost(model or DEFAULT_MODEL, job_tokens, 0)
+            weighted_sum[version] += job_cost * 1_000_000
             token_sum[version] += job_tokens
 
         def blended(version: str) -> float:

@@ -7,6 +7,7 @@ from src.config.models import (
     MODEL_ALIASES,
     SUPPORTED_MODELS,
     calculate_haiku_5_5_cost,
+    calculate_model_cost,
     get_model_display_name,
     get_model_pricing,
     get_supported_models_list,
@@ -157,3 +158,26 @@ class TestCalculateHaiku55Cost:
     def test_us_only_geo_adds_ten_percent(self):
         """US-only geo multiplies cost by 1.1."""
         assert calculate_haiku_5_5_cost(1000, 500, us_only_geo=True) == pytest.approx(0.00035 * 1.1)
+
+
+class TestCalculateModelCost:
+    """Dispatch: claude-haiku-5-5 uses the tiered calculator, other models keep flat pricing."""
+
+    def test_haiku_prompt_above_100k_uses_second_tier(self):
+        """200k input at $0.50 + 1k output at $2.50 = $0.1025."""
+        assert calculate_model_cost("claude-haiku-5-5", 200_000, 1_000) == pytest.approx(0.1025)
+
+    def test_haiku_alias_uses_second_tier(self):
+        """Alias 'haiku' resolves to the tiered calculator."""
+        assert calculate_model_cost("haiku", 200_000, 1_000) == pytest.approx(0.1025)
+
+    def test_sonnet_stays_flat(self):
+        """200k input at $3.00 + 1k output at $15.00 = $0.615."""
+        assert calculate_model_cost("claude-sonnet-5", 200_000, 1_000) == pytest.approx(0.615)
+
+    def test_non_haiku_rejects_cache_batch_geo(self):
+        """Flat-priced models cannot price cache, batch or geo modifiers."""
+        with pytest.raises(ValueError):
+            calculate_model_cost("claude-sonnet-5", 1_000, 0, cache_read_tokens=1)
+        with pytest.raises(ValueError):
+            calculate_model_cost("claude-sonnet-5", 1_000, 0, is_batch=True)
