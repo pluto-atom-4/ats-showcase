@@ -188,20 +188,22 @@ class TestLegacyHaikuPricing:
         db_path = str(tmp_path / "legacy.db")
         assessments = AssessmentStore(db_path)
         store = JobStore(db_path)
-        store.add_job(job_id="job_legacy", title="Job", company="Co", preprocessing_version="v1.0", tokens=1000)
-        conn = store.conn
-        assert conn is not None
-        conn.execute(
-            "INSERT INTO job_assessments (job_id, model) VALUES (?, ?)",
-            ("job_legacy", LEGACY_HAIKU_MODEL),
-        )
-        conn.commit()
+        try:
+            store.add_job(job_id="job_legacy", title="Job", company="Co", preprocessing_version="v1.0", tokens=1000)
+            conn = store.conn
+            assert conn is not None
+            conn.execute(
+                "INSERT INTO job_assessments (job_id, model) VALUES (?, ?)",
+                ("job_legacy", LEGACY_HAIKU_MODEL),
+            )
+            conn.commit()
 
-        report = store.get_cost_comparison_report()
+            report = store.get_cost_comparison_report()
 
-        assert report.weighted_token_rate_v1_0_usd_per_1m == pytest.approx(0.80)
-        assessments._close_db()
-        store.close()
+            assert report.weighted_token_rate_v1_0_usd_per_1m == pytest.approx(0.80)
+        finally:
+            assessments.close()
+            store.close()
 
 
 class TestCalculateModelCost:
