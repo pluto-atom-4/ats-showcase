@@ -106,7 +106,7 @@ class TestPreprocessedJob:
         assert job.technologies == []
         assert job.requirements == []
         assert job.model_name == "claude-sonnet-5"
-        assert job.pricing_date == "2026-07-18"
+        assert job.pricing_date == "2026-12-12"
         assert job.preprocessing_version == "v2.0"
 
     def test_list_defaults_are_not_shared(self) -> None:
