@@ -3,7 +3,7 @@
 import logging
 from typing import Dict, List, Optional
 
-from src.config.models import DEFAULT_MODEL, get_model_pricing
+from src.config.models import DEFAULT_MODEL, calculate_model_cost
 
 try:
     import tiktoken
@@ -105,10 +105,7 @@ class TokenCounter:
         Returns:
             Estimated cost in USD (based on model's input/output rates per 1M tokens)
         """
-        input_price, output_price = get_model_pricing(self.model)
-        input_cost = (input_tokens / 1_000_000) * input_price
-        output_cost = (output_tokens / 1_000_000) * output_price
-        return input_cost + output_cost
+        return calculate_model_cost(self.model, input_tokens, output_tokens)
 
     def format_cost(self, cost: float) -> str:
         """

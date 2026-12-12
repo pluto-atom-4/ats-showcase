@@ -126,16 +126,15 @@ class TestAssessJobRawCostSplit:
         assert cost["actual_cost_usd"] == pytest.approx(1200 * 3.0 / 1e6 + 150 * 15.0 / 1e6)
 
     def test_haiku_alias_split_uses_haiku_rates(self) -> None:
-        # Haiku $0.80 in / $4.00 out per 1M tokens
         provider = LLMProvider(api_key="sk-test-key", model_id="haiku")  # pragma: allowlist secret
         provider.client = MagicMock()
         provider.client.messages.create.return_value = _message(ASSESSMENT_JSON, 1200, 150)
 
         result = provider.assess_job_raw(CV_TEXT, JOB_TEXT)
 
-        assert result["metadata"]["model"] == "claude-haiku-4-5-20251001"
-        assert result["cost_tracking"]["estimated_cost_usd"] == pytest.approx(1000 * 0.80 / 1e6 + 500 * 4.0 / 1e6)
-        assert result["cost_tracking"]["actual_cost_usd"] == pytest.approx(1200 * 0.80 / 1e6 + 150 * 4.0 / 1e6)
+        assert result["metadata"]["model"] == "claude-haiku-5-5"
+        assert result["cost_tracking"]["estimated_cost_usd"] == pytest.approx(1000 * 0.10 / 1e6 + 500 * 0.50 / 1e6)
+        assert result["cost_tracking"]["actual_cost_usd"] == pytest.approx(1200 * 0.10 / 1e6 + 150 * 0.50 / 1e6)
 
     def test_estimate_is_computed_before_api_call(self, provider: Any) -> None:
         calls: list[str] = []
@@ -317,3 +316,35 @@ class TestAssessJobRawEdgeCases:
         result = provider.assess_job_raw(CV_TEXT, JOB_TEXT)
 
         assert result["assessment"] == {"overall_score": 50}
+
+
+class TestHaikuTieredCostCallSites:
+    """Provider prices claude-haiku-5-5 with the tiered calculator on both cost paths."""
+
+    def test_raw_path_haiku_second_tier(self) -> None:
+        """200k input at $0.50 + 1k output at $2.50 = $0.1025 (flat would be $0.0205)."""
+        instance = LLMProvider(api_key="sk-test-key", model_id="haiku")  # pragma: allowlist secret
+        assert instance._cost_usd(200_000, 1_000) == pytest.approx(0.1025)
+
+    def test_raw_path_sonnet_unchanged(self) -> None:
+        """200k input at $3.00 + 1k output at $15.00 = $0.615."""
+        instance = LLMProvider(api_key="sk-test-key", model_id="claude-sonnet-5")  # pragma: allowlist secret
+        assert instance._cost_usd(200_000, 1_000) == pytest.approx(0.615)
+
+    def test_assess_path_haiku_second_tier(self) -> None:
+        """_build_assessment_result actual_cost uses the same tiered price."""
+        instance = LLMProvider(api_key="sk-test-key", model_id="haiku")  # pragma: allowlist secret
+        response = MagicMock()
+        response.usage.input_tokens = 200_000
+        response.usage.output_tokens = 1_000
+        result = instance._build_assessment_result("job-1", {}, response)
+        assert result.actual_cost == pytest.approx(0.1025)
+
+    def test_assess_path_sonnet_unchanged(self) -> None:
+        """Sonnet actual_cost stays on the flat rate ($0.615)."""
+        instance = LLMProvider(api_key="sk-test-key", model_id="claude-sonnet-5")  # pragma: allowlist secret
+        response = MagicMock()
+        response.usage.input_tokens = 200_000
+        response.usage.output_tokens = 1_000
+        result = instance._build_assessment_result("job-1", {}, response)
+        assert result.actual_cost == pytest.approx(0.615)

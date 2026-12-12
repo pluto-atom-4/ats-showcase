@@ -2321,9 +2321,10 @@ def _verify_assessment_cost(
     if not verify_cost:
         return True
 
-    from src.config.models import DEFAULT_MODEL, get_model_pricing, resolve_model_alias
+    from src.config.models import DEFAULT_MODEL, calculate_model_cost, resolve_model_alias, validate_model
 
-    input_rate = get_model_pricing(resolve_model_alias(model or DEFAULT_MODEL))[0] / 1_000_000
+    validate_model(model or DEFAULT_MODEL)
+    resolved_model = resolve_model_alias(model or DEFAULT_MODEL)
 
     typer.echo("📋 Estimating costs before proceeding...\n")
     estimated_total = 0.0
@@ -2335,7 +2336,7 @@ def _verify_assessment_cost(
 
             counter = TokenCounter()
             est_tokens = counter.count_tokens(cv_text + "\n" + job_desc) + 200
-            est_cost = est_tokens * input_rate
+            est_cost = calculate_model_cost(resolved_model, est_tokens, 0)
             estimated_total += est_cost
         except Exception:
             estimated_total += 0.01

@@ -524,7 +524,7 @@ class TestAssessmentStoreModelColumn:
         assert self._model_of(db_path, "old_job") is None
 
         reopened = AssessmentStore(db_path=db_path)
-        self._save(reopened, "new_job", model="claude-haiku-4-5")
+        self._save(reopened, "new_job", model="claude-haiku-5-5")
         reopened._close_db()
 
         conn = sqlite3.connect(db_path)
@@ -532,7 +532,7 @@ class TestAssessmentStoreModelColumn:
         conn.close()
         assert columns.count("model") == 1
         assert self._model_of(db_path, "old_job") is None
-        assert self._model_of(db_path, "new_job") == "claude-haiku-4-5"
+        assert self._model_of(db_path, "new_job") == "claude-haiku-5-5"
 
     def test_fresh_db_has_model_column(self, tmp_path):
         """Fresh DB gets the model column via the migration loop, not the CREATE TABLE SQL."""

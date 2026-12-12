@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from src.config.models import (
     DEFAULT_MODEL,
+    calculate_model_cost,
     get_model_display_name,
     get_model_pricing,
     resolve_model_alias,
@@ -123,7 +124,7 @@ class LLMProvider:
         model_display = get_model_display_name(self.model)
         logger.info(
             f"Initialized LLMProvider with {model_display} ({self.model}) - "
-            f"${self.input_price_per_1m:.2f}/${self.output_price_per_1m:.2f} per 1M tokens"
+            f"base tier ${self.input_price_per_1m:.2f}/${self.output_price_per_1m:.2f} per 1M tokens"
         )
 
     def assess_job(
@@ -257,9 +258,7 @@ class LLMProvider:
         }
 
     def _cost_usd(self, input_tokens: int, output_tokens: int) -> float:
-        return (input_tokens / 1_000_000) * self.input_price_per_1m + (
-            output_tokens / 1_000_000
-        ) * self.output_price_per_1m
+        return calculate_model_cost(self.model, input_tokens, output_tokens)
 
     def _call_api_with_retries(self, prompt: str, max_retries: int) -> tuple[Any, int, int]:
         import anthropic
@@ -372,9 +371,7 @@ class LLMProvider:
         output_tokens = response.usage.output_tokens
         total_tokens = input_tokens + output_tokens
 
-        actual_cost = (input_tokens / 1_000_000) * self.input_price_per_1m + (
-            output_tokens / 1_000_000
-        ) * self.output_price_per_1m
+        actual_cost = calculate_model_cost(self.model, input_tokens, output_tokens)
 
         return LLMAssessmentResult(
             job_id=job_id,
