@@ -15,7 +15,7 @@ from src.storage.assessment_store import AssessmentStore
 from src.storage.job_store import JobStore
 
 runner = CliRunner()
-HAIKU_MODEL = "claude-haiku-4-5-20251001"
+HAIKU_MODEL = "claude-haiku-5-5"
 
 
 def strip_ansi(text: str) -> str:

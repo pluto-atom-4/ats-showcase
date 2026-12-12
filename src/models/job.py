@@ -66,7 +66,7 @@ class PreprocessedJob(BaseModel):
     estimated_cost: float = Field(..., description="Estimated LLM cost in USD (model-specific)")
     model_name: str = Field(
         default="claude-sonnet-5",
-        description="LLM model used for cost estimation (e.g., claude-sonnet-5, claude-haiku-4-5-20251001)",
+        description="LLM model used for cost estimation (e.g., claude-sonnet-5, claude-haiku-5-5)",
     )
     pricing_date: str = Field(
         default="2026-07-18",

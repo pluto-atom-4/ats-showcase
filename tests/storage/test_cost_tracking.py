@@ -12,7 +12,7 @@ from src.storage.assessment_store import AssessmentStore
 from src.storage.cost_models import CostComparisonReport
 from src.storage.job_store import JobStore
 
-HAIKU_MODEL = "claude-haiku-4-5-20251001"
+HAIKU_MODEL = "claude-haiku-5-5"
 SONNET_MODEL = "claude-sonnet-5"
 
 

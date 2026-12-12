@@ -21,7 +21,7 @@ class LLMComparator:
     """Compare different Claude models on assessment task."""
 
     MODELS = {
-        "haiku": ("claude-haiku-4-5-20251001", 0.80, 4.0),
+        "haiku": ("claude-haiku-5-5", 0.10, 0.50),
         "sonnet": ("claude-sonnet-5", 3.0, 15.0),
         "opus": ("claude-opus-4-8", 15.0, 75.0),
     }
@@ -159,7 +159,7 @@ Respond with JSON:
         """Save raw model response to data/prompt-flow directory.
 
         Args:
-            model_name: Model ID (e.g. claude-haiku-4-5-20251001)
+            model_name: Model ID (e.g. claude-haiku-5-5)
             response_text: Raw response text from API
             usage: Response usage object with input_tokens and output_tokens
         """

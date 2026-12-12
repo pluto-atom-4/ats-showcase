@@ -44,7 +44,7 @@ def test_haiku_model_uses_haiku_input_rate() -> None:
     jobs = _jobs(3)
     total_tokens = 3 * (TOKENS_PER_JOB + PROMPT_OVERHEAD)
     estimate = _run_estimate(jobs, model="haiku")
-    assert estimate == pytest.approx(total_tokens * 0.80 / 1_000_000, abs=1e-6)
+    assert estimate == pytest.approx(total_tokens * 0.10 / 1_000_000, abs=1e-6)
     assert estimate != pytest.approx(_run_estimate(jobs), abs=1e-6)
 
 

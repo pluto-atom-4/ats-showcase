@@ -312,7 +312,7 @@ uv run python -m src.cli assess --cv data/cv.json --model opus
 
 # Or use full model IDs (equivalent to aliases above)
 uv run python -m src.cli assess --cv data/cv.json --model claude-sonnet-5
-uv run python -m src.cli assess --cv data/cv.json --model claude-haiku-4-5-20251001
+uv run python -m src.cli assess --cv data/cv.json --model claude-haiku-5-5
 uv run python -m src.cli assess --cv data/cv.json --model claude-opus-4-8
 ```
 
