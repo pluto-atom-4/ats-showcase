@@ -60,7 +60,6 @@ for area in "${areas[@]}"; do
     mcp-server) run_pytest mcp-server/tests || failed=1 ;;
     src/*)
       mod="${area#src/}"
-      [ "$mod" = formatters ] && mod=formatter
       if [ -d "tests/$mod" ]; then
         test_targets+=("tests/$mod")
       else
