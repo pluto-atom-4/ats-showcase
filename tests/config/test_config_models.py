@@ -186,7 +186,7 @@ class TestLegacyHaikuPricing:
     def test_cost_comparison_report_accepts_legacy_row(self, tmp_path):
         """A job_assessments row with the legacy model ID does not raise in the cost report."""
         db_path = str(tmp_path / "legacy.db")
-        AssessmentStore(db_path)
+        assessments = AssessmentStore(db_path)
         store = JobStore(db_path)
         store.add_job(job_id="job_legacy", title="Job", company="Co", preprocessing_version="v1.0", tokens=1000)
         conn = store.conn
@@ -200,6 +200,8 @@ class TestLegacyHaikuPricing:
         report = store.get_cost_comparison_report()
 
         assert report.weighted_token_rate_v1_0_usd_per_1m == pytest.approx(0.80)
+        assessments._close_db()
+        store.close()
 
 
 class TestCalculateModelCost:

@@ -124,7 +124,7 @@ class LLMProvider:
         model_display = get_model_display_name(self.model)
         logger.info(
             f"Initialized LLMProvider with {model_display} ({self.model}) - "
-            f"${self.input_price_per_1m:.2f}/${self.output_price_per_1m:.2f} per 1M tokens"
+            f"base tier ${self.input_price_per_1m:.2f}/${self.output_price_per_1m:.2f} per 1M tokens"
         )
 
     def assess_job(
