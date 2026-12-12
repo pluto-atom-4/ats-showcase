@@ -14,6 +14,7 @@ git diff --name-only --no-renames "$base"...HEAD | while IFS= read -r f; do
     ats-tui/*) echo "ats-tui" ;;
     mcp-server/*) echo "mcp-server" ;;
     src/*/*) rest="${f#src/}"; echo "src/${rest%%/*}" ;;
+    src/__init__.py) ;;
     src/*.py) rest="${f#src/}"; echo "src/${rest%.py}" ;;
     *) ;;
   esac
