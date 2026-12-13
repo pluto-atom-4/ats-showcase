@@ -1403,4 +1403,22 @@ mod tests {
         assert_eq!(app.focus, Focus(1));
         assert_eq!(app.visible, vec!["prompt", "response"]);
     }
+
+    #[test]
+    fn auto_suggest_step_by_step() {
+        let mut app = App::default();
+        for c in ['/', 'c', 'r'] {
+            app.handle_key(press(KeyCode::Char(c)));
+        }
+        let first = app
+            .suggestions
+            .as_ref()
+            .and_then(|list| list.matches.first())
+            .map(|m| format!("/{}", app.candidates[m.index]));
+        assert_eq!(
+            first.as_deref(),
+            Some("/crawl_list"),
+            "first ranked candidate for \"/cr\" must be \"/crawl_list\", got {first:?}"
+        );
+    }
 }
