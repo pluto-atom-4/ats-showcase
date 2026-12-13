@@ -1,7 +1,7 @@
 ---
 name: architect
 description: Draft implementation plans (tasks.md), design module boundaries and APIs, and write architectural decisions
-model: claude-sonnet-5 # Deep planning & architecture
+model: claude-sonnet-5-5 # Deep planning & architecture
 tools:
   - Read
   - Write
