@@ -89,7 +89,7 @@ try:
     print('✓ spaCy model loaded: en_core_web_md')
 except OSError:
     print('Error: spaCy model en_core_web_md not installed')
-    print('Install with: uv run python -m spacy download en_core_web_md')
+    print('Install with: uv sync')
     sys.exit(1)
 except ImportError:
     print('Error: spaCy not installed')
