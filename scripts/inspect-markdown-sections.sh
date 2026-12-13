@@ -14,13 +14,8 @@ import spacy
 print('✓ Imports successful')
 
 # Load spaCy model
-try:
-    nlp = spacy.load('en_core_web_md')
-    print('✓ Loaded spaCy model: en_core_web_md')
-except OSError:
-    print('⚠ en_core_web_md not found, trying en_core_web_sm...')
-    nlp = spacy.load('en_core_web_sm')
-    print('✓ Loaded spaCy model: en_core_web_sm')
+nlp = spacy.load('en_core_web_md')
+print('✓ Loaded spaCy model: en_core_web_md')
 
 # Initialize ruler
 ruler = MarkdownSpanRuler(nlp)
