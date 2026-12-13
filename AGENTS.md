@@ -36,10 +36,10 @@ Multi-agent coordination framework for ATS Showcase: role boundaries + escalatio
 
 | Role | Model | Budget | Source |
 |------|-------|--------|--------|
-| **Architect** | claude-sonnet-5 | Deep planning | `.claude/agents/architect.md` |
+| **Architect** | claude-sonnet-5-5 | Deep planning | `.claude/agents/architect.md` |
 | **Builder** | haiku | Synthesis | `.claude/agents/builder.md` |
 | **Reviewer** | haiku | Code review | `.claude/agents/reviewer.md` |
-| **Slop Hunter** | claude-sonnet-5 | Dead-code triage (report only) | `.claude/agents/slop-hunter.md` |
+| **Slop Hunter** | claude-sonnet-5-5 | Dead-code triage (report only) | `.claude/agents/slop-hunter.md` |
 | **Cleanup Builder** | claude-haiku-5-5 | Approved ≤2-file cleanup | `.claude/agents/cavecrew-builder.md` |
 | **Cleanup Reviewer** | claude-haiku-5-5 | Blast-radius gatekeeper (max 4 loops) | `.claude/agents/cavecrew-reviewer.md` |
 | *Default* | haiku-5-5 | (all others) | `.claude/settings.json` |
