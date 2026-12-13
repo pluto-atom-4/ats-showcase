@@ -1404,12 +1404,64 @@ mod tests {
         assert_eq!(app.visible, vec!["prompt", "response"]);
     }
 
-    #[test]
-    fn auto_suggest_step_by_step() {
-        let mut app = App::default();
-        for c in ['/', 'c', 'r'] {
-            app.handle_key(press(KeyCode::Char(c)));
+    fn key_label(code: KeyCode) -> String {
+        match code {
+            KeyCode::Char(c) => format!("'{c}'"),
+            other => format!("{other:?}"),
         }
+    }
+
+    fn print_step(app: &App, code: KeyCode) {
+        let candidates = match app.suggestions.as_ref() {
+            Some(list) => list
+                .matches
+                .iter()
+                .map(|m| format!("/{}", app.candidates[m.index]))
+                .collect::<Vec<_>>()
+                .join(", "),
+            None => "(none)".to_owned(),
+        };
+        let selected = app
+            .suggestions
+            .as_ref()
+            .and_then(|list| list.matches.get(list.selected))
+            .map_or("(none)".to_owned(), |m| {
+                format!("/{}", app.candidates[m.index])
+            });
+        println!(
+            "key={:<9} prompt={:?} candidates=[{candidates}] selected={selected}",
+            key_label(code),
+            app.prompt
+        );
+    }
+
+    fn print_screen(app: &App) {
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let (width, height) = (100, 24);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..height {
+            let row: String = (0..width).map(|x| buffer[(x, y)].symbol()).collect();
+            println!("|{}|", row.trim_end());
+        }
+    }
+
+    fn step(app: &mut App, code: KeyCode) {
+        app.handle_key(press(code));
+        print_step(app, code);
+        print_screen(app);
+    }
+
+    #[test]
+    fn auto_suggest_visual_trace() {
+        let mut app = App::default();
+
+        step(&mut app, KeyCode::Char('/'));
+        step(&mut app, KeyCode::Char('c'));
+        step(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.prompt, "/cr");
         let first = app
             .suggestions
             .as_ref()
@@ -1419,6 +1471,24 @@ mod tests {
             first.as_deref(),
             Some("/crawl_list"),
             "first ranked candidate for \"/cr\" must be \"/crawl_list\", got {first:?}"
+        );
+
+        step(&mut app, KeyCode::Tab);
+        assert_eq!(app.prompt, "/crawl_list");
+        println!("accepted: {}", app.prompt.trim_start_matches('/'));
+
+        for c in " --company Boeing".chars() {
+            step(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(app.prompt, "/crawl_list --company Boeing");
+
+        step(&mut app, KeyCode::Enter);
+        assert_eq!(app.prompt, "");
+        assert_eq!(
+            app.pending,
+            Some(Command::CrawlList {
+                args: vec!["--company".to_owned(), "Boeing".to_owned()],
+            })
         );
     }
 }
