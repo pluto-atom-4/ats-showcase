@@ -11,6 +11,7 @@
 # focus_sessions = "alt+3"
 #
 # Logging. level: error | warn | info | debug | trace (case-insensitive), for all of ats_tui.
+# At debug or trace each key press logs `[<UTC> DEBUG ats_tui::app] key code=<Key> mods=<NONE|CONTROL|...>`; typed characters show as `Char(_)`. Below debug, no key lines.
 # path: relative paths resolve against the repo root; the default when the key or table is missing.
 [log]
 level = "info"
