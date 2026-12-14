@@ -180,10 +180,8 @@ pub struct App {
     pub key_log: Box<dyn KeyLog>,
     pub in_flight: Option<&'static str>,
     pub show_python: bool,
-    /// Extra commands submitted this session, first-seen order, capped at `HISTORY_CAP`.
     // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
     pub(crate) history: Vec<String>,
-    /// Submit count per key (fixed words and history entries).
     pub(crate) submit_counts: HashMap<String, u32>,
 }
 
@@ -474,18 +472,17 @@ impl App {
         self.pending = Some(command);
     }
 
-    /// Stable sort keeps fixed words before history, then first-seen order, among equal counts.
     fn rebuild_candidates(&mut self) {
         let mut candidates: Vec<String> = COMMAND_WORDS
             .iter()
             .map(|word| (*word).to_owned())
             .chain(self.history.iter().cloned())
             .collect();
+        // Stable sort keeps fixed words ahead of history on equal counts.
         candidates.sort_by_key(|candidate| std::cmp::Reverse(self.submit_count(candidate)));
         self.candidates = candidates;
     }
 
-    /// Counts a submitted line by its text after `/`; novel keys join `history`, evicting the oldest past the cap.
     fn record_submission(&mut self, line: &str) {
         let Some(key) = line.trim().strip_prefix('/') else {
             return;
