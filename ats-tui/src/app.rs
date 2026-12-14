@@ -1217,12 +1217,11 @@ mod tests {
     }
 
     #[test]
-    fn repeated_stats_ranks_before_query_after_submits() {
+    fn most_submitted_fixed_word_ranks_before_earlier_fixed_word() {
         let mut app = App::default();
-        submit_line(&mut app, "/stats");
-        submit_line(&mut app, "/stats");
-        submit_line(&mut app, "/query python");
-        assert!(position(&app, "stats") < position(&app, "query"));
+        submit_line(&mut app, "/crawl_list");
+        submit_line(&mut app, "/crawl_list");
+        assert!(position(&app, "crawl_list") < position(&app, "stats"));
     }
 
     #[test]
