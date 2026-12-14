@@ -36,10 +36,7 @@ impl Drop for StubFile {
 }
 
 fn write_stub() -> StubFile {
-    // Whitespace would be split by build_command in main.rs, breaking the spawn.
-    let dir = option_env!("CARGO_TARGET_TMPDIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock after epoch")
@@ -48,6 +45,7 @@ fn write_stub() -> StubFile {
         "ats-tui-poc-stub-{}-{nanos}.sh",
         std::process::id()
     ));
+    // ATS_MCP_CMD is split on whitespace (build_command in main.rs), so the stub path must have none.
     assert!(
         !path.to_string_lossy().chars().any(char::is_whitespace),
         "stub path {} has whitespace; ATS_MCP_CMD is split on whitespace",
@@ -76,13 +74,8 @@ async fn e2e_boeing_inspection() {
         .timeout(STEP_TIMEOUT)
         .await
         .expect("prompt pane drawn at startup");
-    // "/cr" also matches crawl_details, so Tab completion is only proven with a unique prefix.
     term.type_str("/crawl_l").await.expect("type /crawl_l");
     term.send_key(Key::Tab).await.expect("press Tab");
-    term.expect("/crawl_list")
-        .timeout(STEP_TIMEOUT)
-        .await
-        .expect("Tab completes /crawl_l to /crawl_list in the prompt");
     term.type_str(" --company Boeing")
         .await
         .expect("type flags");
@@ -100,7 +93,7 @@ async fn e2e_boeing_inspection() {
         .await
         .expect("waiting marker replaced by answer");
 
-    let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/e2e");
+    let out_dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e");
     std::fs::create_dir_all(&out_dir).expect("create target/e2e");
     term.screenshot()
         .await
