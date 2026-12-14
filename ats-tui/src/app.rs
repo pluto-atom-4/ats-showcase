@@ -110,7 +110,7 @@ pub const PANES: &[PaneDef] = &[
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Focus(pub usize);
 
-const PROMPT_FOCUS: Focus = Focus(0);
+pub(crate) const PROMPT_FOCUS: Focus = Focus(0);
 
 fn focus_table(keys: &KeysConfig) -> Vec<(Chord, Focus)> {
     vec![
@@ -159,6 +159,8 @@ pub struct FloatingWindow {
 pub struct App {
     pub focus: Focus,
     pub prompt: String,
+    /// Char index (not byte); always <= prompt char count.
+    pub cursor: usize,
     pub response: Vec<String>,
     pub sessions: Vec<String>,
     pub should_quit: bool,
@@ -183,6 +185,7 @@ impl Default for App {
             matcher: Box::new(NucleoMatcher),
             focus: Focus::default(),
             prompt: String::new(),
+            cursor: 0,
             response: Vec::new(),
             sessions: Vec::new(),
             should_quit: false,
@@ -271,12 +274,27 @@ impl App {
             KeyCode::Esc if self.suggestions.is_some() => self.suggestions = None,
             KeyCode::Up if self.suggestions.is_some() => self.move_selection(-1),
             KeyCode::Down if self.suggestions.is_some() => self.move_selection(1),
+            KeyCode::Left if self.focus == PROMPT_FOCUS => {
+                self.cursor = self.cursor.saturating_sub(1)
+            }
+            KeyCode::Right if self.focus == PROMPT_FOCUS => {
+                self.cursor = (self.cursor + 1).min(self.prompt_len());
+            }
+            KeyCode::Home if self.focus == PROMPT_FOCUS => self.cursor = 0,
+            KeyCode::End if self.focus == PROMPT_FOCUS => self.cursor = self.prompt_len(),
             KeyCode::Char(c) if !ctrl && !alt => {
-                self.prompt.push(c);
+                let at = self.byte_index(self.cursor());
+                self.prompt.insert(at, c);
+                self.cursor = self.cursor() + 1;
                 self.refresh_suggestions();
             }
             KeyCode::Backspace if !alt => {
-                self.prompt.pop();
+                let cursor = self.cursor();
+                if cursor > 0 {
+                    let start = self.byte_index(cursor - 1);
+                    self.prompt.remove(start);
+                    self.cursor = cursor - 1;
+                }
                 self.refresh_suggestions();
             }
             _ => {}
@@ -341,6 +359,21 @@ impl App {
         });
     }
 
+    fn prompt_len(&self) -> usize {
+        self.prompt.chars().count()
+    }
+
+    fn cursor(&self) -> usize {
+        self.cursor.min(self.prompt_len())
+    }
+
+    fn byte_index(&self, char_idx: usize) -> usize {
+        self.prompt
+            .char_indices()
+            .nth(char_idx)
+            .map_or(self.prompt.len(), |(byte, _)| byte)
+    }
+
     fn move_selection(&mut self, step: isize) {
         if let Some(list) = self.suggestions.as_mut() {
             let last = list.matches.len().saturating_sub(1);
@@ -353,6 +386,7 @@ impl App {
         if let Some(list) = self.suggestions.take() {
             if let Some(m) = list.matches.get(list.selected) {
                 self.prompt = format!("/{}", self.candidates[m.index]);
+                self.cursor = self.prompt_len();
             }
         }
     }
@@ -416,6 +450,7 @@ impl App {
 
     fn submit(&mut self) {
         let line = std::mem::take(&mut self.prompt);
+        self.cursor = 0;
         self.suggestions = None;
         self.response.push(format!("> {line}"));
         let command = parse_command(&line);
@@ -572,6 +607,7 @@ mod tests {
     fn chars_and_backspace_edit_prompt_even_when_unfocused() {
         let mut app = App {
             prompt: "abc".to_string(),
+            cursor: 3,
             ..App::default()
         };
         app.handle_key(alt('2'));
@@ -580,6 +616,104 @@ mod tests {
         app.handle_key(press(KeyCode::Backspace));
         assert_eq!(app.prompt, "abc");
         assert!(!app.should_quit);
+    }
+
+    fn prompt_with_cursor(prompt: &str, cursor: usize) -> App {
+        App {
+            prompt: prompt.to_owned(),
+            cursor,
+            ..App::default()
+        }
+    }
+
+    #[test]
+    fn typed_char_inserts_at_cursor_mid_string() {
+        let mut app = prompt_with_cursor("ac", 1);
+        app.handle_key(press(KeyCode::Char('b')));
+        assert_eq!(app.prompt, "abc");
+        assert_eq!(app.cursor, 2);
+    }
+
+    #[test]
+    fn backspace_deletes_char_before_cursor_mid_string() {
+        let mut app = prompt_with_cursor("abc", 2);
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(app.prompt, "ac");
+        assert_eq!(app.cursor, 1);
+    }
+
+    #[test]
+    fn backspace_at_cursor_zero_changes_nothing() {
+        let mut app = prompt_with_cursor("abc", 0);
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(app.prompt, "abc");
+        assert_eq!(app.cursor, 0);
+    }
+
+    #[test]
+    fn left_and_right_move_one_char_and_clamp() {
+        let mut app = prompt_with_cursor("ab", 1);
+        app.handle_key(press(KeyCode::Left));
+        app.handle_key(press(KeyCode::Left));
+        app.handle_key(press(KeyCode::Left));
+        assert_eq!(app.cursor, 0);
+        app.handle_key(press(KeyCode::Right));
+        assert_eq!(app.cursor, 1);
+        for _ in 0..5 {
+            app.handle_key(press(KeyCode::Right));
+        }
+        assert_eq!(app.cursor, 2);
+    }
+
+    #[test]
+    fn home_and_end_jump_to_bounds() {
+        let mut app = prompt_with_cursor("abc", 1);
+        app.handle_key(press(KeyCode::Home));
+        assert_eq!(app.cursor, 0);
+        app.handle_key(press(KeyCode::End));
+        assert_eq!(app.cursor, 3);
+    }
+
+    #[test]
+    fn cursor_keys_ignored_when_prompt_unfocused() {
+        let mut app = prompt_with_cursor("abc", 1);
+        app.focus = Focus(1);
+        app.handle_key(press(KeyCode::Left));
+        app.handle_key(press(KeyCode::Home));
+        app.handle_key(press(KeyCode::End));
+        app.handle_key(press(KeyCode::Right));
+        assert_eq!(app.cursor, 1);
+    }
+
+    #[test]
+    fn multibyte_char_cursor_edits_without_panic() {
+        let mut app = prompt_with_cursor("aéb", 0);
+        app.handle_key(press(KeyCode::Right));
+        app.handle_key(press(KeyCode::Right));
+        assert_eq!(app.cursor, 2);
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(app.prompt, "ab");
+        assert_eq!(app.cursor, 1);
+        app.handle_key(press(KeyCode::Char('ü')));
+        assert_eq!(app.prompt, "aüb");
+        assert_eq!(app.cursor, 2);
+    }
+
+    #[test]
+    fn tab_accept_moves_cursor_to_end_of_new_prompt() {
+        let mut app = prompt_with_cursor("/qu", 1);
+        app.refresh_suggestions();
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/query");
+        assert_eq!(app.cursor, 6);
+    }
+
+    #[test]
+    fn submit_resets_cursor_to_zero() {
+        let mut app = prompt_with_cursor("stats", 3);
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "");
+        assert_eq!(app.cursor, 0);
     }
 
     #[test]
