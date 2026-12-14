@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
@@ -18,6 +20,7 @@ const COMMAND_WORDS: [&str; 5] = [
     "crawl_details",
     "batch_processor",
 ];
+const HISTORY_CAP: usize = 50;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -177,11 +180,14 @@ pub struct App {
     pub key_log: Box<dyn KeyLog>,
     pub in_flight: Option<&'static str>,
     pub show_python: bool,
+    // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
+    pub(crate) history: Vec<String>,
+    pub(crate) submit_counts: HashMap<String, u32>,
 }
 
 impl Default for App {
     fn default() -> Self {
-        Self {
+        let mut app = Self {
             matcher: Box::new(NucleoMatcher),
             focus: Focus::default(),
             prompt: String::new(),
@@ -191,10 +197,7 @@ impl Default for App {
             should_quit: false,
             pending: None,
             busy: false,
-            candidates: COMMAND_WORDS
-                .iter()
-                .map(|word| (*word).to_owned())
-                .collect(),
+            candidates: Vec::new(),
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
@@ -204,7 +207,11 @@ impl Default for App {
             key_log: Box::new(NoKeyLog),
             in_flight: None,
             show_python: false,
-        }
+            history: Vec::new(),
+            submit_counts: HashMap::new(),
+        };
+        app.rebuild_candidates();
+        app
     }
 }
 
@@ -457,11 +464,44 @@ impl App {
         if command == Command::Usage {
             self.response.push(non_command_reply(&line).to_owned());
         } else {
+            self.record_submission(&line);
             self.response.push(WAITING_HINT.to_owned());
             self.busy = true;
             self.in_flight = tool_name(&command);
         }
         self.pending = Some(command);
+    }
+
+    fn rebuild_candidates(&mut self) {
+        let mut candidates: Vec<String> = COMMAND_WORDS
+            .iter()
+            .map(|word| (*word).to_owned())
+            .chain(self.history.iter().cloned())
+            .collect();
+        // Stable sort keeps fixed words ahead of history on equal counts.
+        candidates.sort_by_key(|candidate| std::cmp::Reverse(self.submit_count(candidate)));
+        self.candidates = candidates;
+    }
+
+    fn record_submission(&mut self, line: &str) {
+        let Some(key) = line.trim().strip_prefix('/') else {
+            return;
+        };
+        let key = key.to_owned();
+        *self.submit_counts.entry(key.clone()).or_insert(0) += 1;
+        let is_known = COMMAND_WORDS.contains(&key.as_str()) || self.history.contains(&key);
+        if !is_known {
+            self.history.push(key);
+            if self.history.len() > HISTORY_CAP {
+                let evicted = self.history.remove(0);
+                self.submit_counts.remove(&evicted);
+            }
+        }
+        self.rebuild_candidates();
+    }
+
+    fn submit_count(&self, key: &str) -> u32 {
+        self.submit_counts.get(key).copied().unwrap_or(0)
     }
 }
 
@@ -1146,6 +1186,111 @@ mod tests {
         type_line(&mut app, "qy");
         let list = app.suggestions.as_ref().expect("fuzzy hit");
         assert_eq!(list.matches[0].index, 1);
+    }
+
+    fn submit_line(app: &mut App, line: &str) {
+        type_line(app, line);
+        app.handle_key(press(KeyCode::Enter));
+        app.busy = false;
+        app.take_pending();
+    }
+
+    fn position(app: &App, word: &str) -> usize {
+        app.candidates
+            .iter()
+            .position(|candidate| candidate == word)
+            .expect("candidate present")
+    }
+
+    #[test]
+    fn frequently_submitted_word_ranks_before_equal_match() {
+        let mut app = App::default();
+        submit_line(&mut app, "/crawl_list");
+        submit_line(&mut app, "/crawl_details");
+        submit_line(&mut app, "/crawl_details");
+        type_line(&mut app, "/cr");
+        let list = app.suggestions.as_ref().expect("fuzzy hit");
+        assert_eq!(app.candidates[list.matches[0].index], "crawl_details");
+    }
+
+    #[test]
+    fn most_submitted_fixed_word_ranks_before_earlier_fixed_word() {
+        let mut app = App::default();
+        submit_line(&mut app, "/crawl_list");
+        submit_line(&mut app, "/crawl_list");
+        assert!(position(&app, "crawl_list") < position(&app, "stats"));
+    }
+
+    #[test]
+    fn novel_command_appears_in_suggestions_after_submit() {
+        let mut app = App::default();
+        submit_line(&mut app, "/query python");
+        type_line(&mut app, "/query py");
+        let list = app.suggestions.as_ref().expect("novel hit");
+        let words: Vec<&str> = list
+            .matches
+            .iter()
+            .map(|m| app.candidates[m.index].as_str())
+            .collect();
+        assert!(words.contains(&"query python"), "{words:?}");
+    }
+
+    #[test]
+    fn resubmitting_same_line_does_not_duplicate_history() {
+        let mut app = App::default();
+        submit_line(&mut app, "/query python");
+        submit_line(&mut app, "/query python");
+        assert_eq!(app.history, vec!["query python".to_owned()]);
+        assert_eq!(app.submit_counts["query python"], 2);
+        assert_eq!(
+            app.candidates
+                .iter()
+                .filter(|c| *c == "query python")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn fixed_word_is_counted_but_not_added_to_history() {
+        let mut app = App::default();
+        submit_line(&mut app, "/stats");
+        assert!(app.history.is_empty());
+        assert_eq!(app.submit_counts["stats"], 1);
+    }
+
+    #[test]
+    fn history_caps_at_fifty_and_evicts_oldest_with_its_count() {
+        let mut app = App::default();
+        for i in 0..51 {
+            submit_line(&mut app, &format!("/query k{i}"));
+        }
+        assert_eq!(app.history.len(), 50);
+        assert_eq!(app.history[0], "query k1");
+        assert!(!app.submit_counts.contains_key("query k0"));
+        assert!(!app.candidates.iter().any(|c| c == "query k0"));
+        assert_eq!(app.submit_counts.len(), 50);
+    }
+
+    #[test]
+    fn usage_and_non_slash_lines_are_not_recorded() {
+        let mut app = App::default();
+        submit_line(&mut app, "/query");
+        submit_line(&mut app, "/stats now");
+        submit_line(&mut app, "stats");
+        assert!(app.history.is_empty());
+        assert!(app.submit_counts.is_empty());
+    }
+
+    #[test]
+    fn better_fuzzy_match_beats_high_submit_count() {
+        let mut app = App::default();
+        for _ in 0..5 {
+            submit_line(&mut app, "/xstats");
+        }
+        type_line(&mut app, "/stats");
+        let list = app.suggestions.as_ref().expect("fuzzy hit");
+        assert_eq!(app.candidates[list.matches[0].index], "stats");
     }
 
     fn substring_app() -> App {
