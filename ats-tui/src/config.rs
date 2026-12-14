@@ -638,13 +638,17 @@ pub fn load_or_default(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TempDir(PathBuf);
 
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
     impl TempDir {
         fn new(tag: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("ats-tui-config-{}-{tag}", std::process::id()));
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("ats-tui-config-{}-{n}-{tag}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -665,6 +669,15 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn temp_dirs_with_same_tag_do_not_collide() {
+        let a = TempDir::new("sametag");
+        let b = TempDir::new("sametag");
+        assert_ne!(a.0, b.0);
+        assert!(a.0.is_dir());
+        assert!(b.0.is_dir());
     }
 
     #[test]
