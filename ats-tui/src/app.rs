@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
@@ -177,11 +179,16 @@ pub struct App {
     pub key_log: Box<dyn KeyLog>,
     pub in_flight: Option<&'static str>,
     pub show_python: bool,
+    /// Extra commands submitted this session, first-seen order, capped at `HISTORY_CAP`.
+    // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
+    pub(crate) history: Vec<String>,
+    /// Submit count per key (fixed words and history entries).
+    pub(crate) submit_counts: HashMap<String, u32>,
 }
 
 impl Default for App {
     fn default() -> Self {
-        Self {
+        let mut app = Self {
             matcher: Box::new(NucleoMatcher),
             focus: Focus::default(),
             prompt: String::new(),
@@ -191,10 +198,7 @@ impl Default for App {
             should_quit: false,
             pending: None,
             busy: false,
-            candidates: COMMAND_WORDS
-                .iter()
-                .map(|word| (*word).to_owned())
-                .collect(),
+            candidates: Vec::new(),
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
@@ -204,7 +208,11 @@ impl Default for App {
             key_log: Box::new(NoKeyLog),
             in_flight: None,
             show_python: false,
-        }
+            history: Vec::new(),
+            submit_counts: HashMap::new(),
+        };
+        app.rebuild_candidates();
+        app
     }
 }
 
@@ -462,6 +470,21 @@ impl App {
             self.in_flight = tool_name(&command);
         }
         self.pending = Some(command);
+    }
+
+    /// Stable sort keeps fixed words before history, then first-seen order, among equal counts.
+    fn rebuild_candidates(&mut self) {
+        let mut candidates: Vec<String> = COMMAND_WORDS
+            .iter()
+            .map(|word| (*word).to_owned())
+            .chain(self.history.iter().cloned())
+            .collect();
+        candidates.sort_by_key(|candidate| std::cmp::Reverse(self.submit_count(candidate)));
+        self.candidates = candidates;
+    }
+
+    fn submit_count(&self, key: &str) -> u32 {
+        self.submit_counts.get(key).copied().unwrap_or(0)
     }
 }
 
