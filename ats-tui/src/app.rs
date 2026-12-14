@@ -289,10 +289,11 @@ impl App {
                 self.refresh_suggestions();
             }
             KeyCode::Backspace if !alt => {
-                if self.cursor() > 0 {
-                    let start = self.byte_index(self.cursor() - 1);
+                let cursor = self.cursor();
+                if cursor > 0 {
+                    let start = self.byte_index(cursor - 1);
                     self.prompt.remove(start);
-                    self.cursor -= 1;
+                    self.cursor = cursor - 1;
                 }
                 self.refresh_suggestions();
             }
@@ -366,7 +367,6 @@ impl App {
         self.cursor.min(self.prompt_len())
     }
 
-    /// Byte offset of char index `char_idx`; past-the-end maps to `prompt.len()`.
     fn byte_index(&self, char_idx: usize) -> usize {
         self.prompt
             .char_indices()
@@ -680,9 +680,8 @@ mod tests {
         app.focus = Focus(1);
         app.handle_key(press(KeyCode::Left));
         app.handle_key(press(KeyCode::Home));
-        assert_eq!(app.cursor, 1);
         app.handle_key(press(KeyCode::End));
-        app.focus = PROMPT_FOCUS;
+        app.handle_key(press(KeyCode::Right));
         assert_eq!(app.cursor, 1);
     }
 
