@@ -464,6 +464,29 @@ panes = [
     }
 
     #[test]
+    fn response_pane_shows_tail_when_results_overflow() {
+        let layout = LayoutSection {
+            direction: Some(Direction::Vertical),
+            ..response_then_prompt_layout()
+        };
+        let app = App {
+            response: (1..=3)
+                .map(|i| format!("first {i}"))
+                .chain((1..=3).map(|i| format!("second {i}")))
+                .collect(),
+            ..App::default()
+        }
+        .with_layout(layout.clone());
+        let areas = pane_areas(Rect::new(0, 0, 120, 12), &layout, &["prompt", "response"]);
+        let response = areas["response"];
+        let buffer = render(&app, 120, 12);
+        let visible: String = (response.y + 1..response.bottom() - 1)
+            .map(|y| row_text(&buffer, y))
+            .collect();
+        assert!(visible.contains("second 3"), "{visible}");
+    }
+
+    #[test]
     fn response_and_session_content_render() {
         let app = App {
             response: vec!["assessment line".to_string()],
