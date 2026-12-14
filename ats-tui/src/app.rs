@@ -20,6 +20,7 @@ const COMMAND_WORDS: [&str; 5] = [
     "crawl_details",
     "batch_processor",
 ];
+const HISTORY_CAP: usize = 50;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -465,6 +466,7 @@ impl App {
         if command == Command::Usage {
             self.response.push(non_command_reply(&line).to_owned());
         } else {
+            self.record_submission(&line);
             self.response.push(WAITING_HINT.to_owned());
             self.busy = true;
             self.in_flight = tool_name(&command);
@@ -481,6 +483,24 @@ impl App {
             .collect();
         candidates.sort_by_key(|candidate| std::cmp::Reverse(self.submit_count(candidate)));
         self.candidates = candidates;
+    }
+
+    /// Counts a submitted line by its text after `/`; novel keys join `history`, evicting the oldest past the cap.
+    fn record_submission(&mut self, line: &str) {
+        let Some(key) = line.trim().strip_prefix('/') else {
+            return;
+        };
+        let key = key.to_owned();
+        *self.submit_counts.entry(key.clone()).or_insert(0) += 1;
+        let is_known = COMMAND_WORDS.contains(&key.as_str()) || self.history.contains(&key);
+        if !is_known {
+            self.history.push(key);
+            if self.history.len() > HISTORY_CAP {
+                let evicted = self.history.remove(0);
+                self.submit_counts.remove(&evicted);
+            }
+        }
+        self.rebuild_candidates();
     }
 
     fn submit_count(&self, key: &str) -> u32 {
