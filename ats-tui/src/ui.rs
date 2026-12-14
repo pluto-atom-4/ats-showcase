@@ -20,10 +20,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
             continue;
         };
         let focused = app.focus == Focus(index);
-        frame.render_widget(
-            pane_body(app, pane.id).block(pane_block(pane.title, focused)),
-            *rect,
-        );
+        let block = pane_block(pane.title, focused);
+        let body = if pane.id == "response" {
+            let inner = block.inner(*rect);
+            let offset = tail_offset(&app.response, inner.width, inner.height);
+            pane_body(app, pane.id).scroll((offset, 0))
+        } else {
+            pane_body(app, pane.id)
+        };
+        frame.render_widget(body.block(block), *rect);
     }
     if let Some((window, _)) = &app.floating {
         draw_floating(frame, window, floating_area(frame.area()));
@@ -120,6 +125,34 @@ fn split_cells(
             }
         }
     }
+}
+
+fn tail_offset(lines: &[String], width: u16, height: u16) -> u16 {
+    let width = usize::from(width.max(1));
+    let rows: usize = lines.iter().map(|line| wrapped_rows(line, width)).sum();
+    u16::try_from(rows.saturating_sub(usize::from(height))).unwrap_or(u16::MAX)
+}
+
+// Mirrors Wrap { trim: false } by char count; wide glyphs can under-count rows.
+fn wrapped_rows(line: &str, width: usize) -> usize {
+    let mut rows = 1;
+    let mut col = 0;
+    for token in line.split_inclusive(' ') {
+        let word = token.trim_end_matches(' ').chars().count();
+        let len = token.chars().count();
+        if col > 0 && col + len > width && word <= width {
+            rows += 1;
+            col = 0;
+        }
+        for _ in 0..len {
+            if col == width {
+                rows += 1;
+                col = 0;
+            }
+            col += 1;
+        }
+    }
+    rows
 }
 
 fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
@@ -461,6 +494,36 @@ panes = [
             .render(area, &mut buffer);
         let inner: String = (1..5).map(|y| row_text(&buffer, y)).collect();
         assert!(inner.contains("connection close"), "{inner}");
+    }
+
+    #[test]
+    fn tail_offset_counts_wrapped_rows() {
+        let lines = vec!["abcdefghij".to_string(), "x".to_string()];
+        assert_eq!(tail_offset(&lines, 4, 2), 2);
+        assert_eq!(tail_offset(&lines, 20, 5), 0);
+    }
+
+    #[test]
+    fn response_pane_shows_tail_when_results_overflow() {
+        let layout = LayoutSection {
+            direction: Some(Direction::Vertical),
+            ..response_then_prompt_layout()
+        };
+        let app = App {
+            response: (1..=3)
+                .map(|i| format!("first {i}"))
+                .chain((1..=3).map(|i| format!("second {i}")))
+                .collect(),
+            ..App::default()
+        }
+        .with_layout(layout.clone());
+        let areas = pane_areas(Rect::new(0, 0, 120, 12), &layout, &["prompt", "response"]);
+        let response = areas["response"];
+        let buffer = render(&app, 120, 12);
+        let visible: String = (response.y + 1..response.bottom() - 1)
+            .map(|y| row_text(&buffer, y))
+            .collect();
+        assert!(visible.contains("second 3"), "{visible}");
     }
 
     #[test]
