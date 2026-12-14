@@ -26,29 +26,47 @@ while IFS= read -r line; do
 done
 "#;
 
-fn write_stub() -> PathBuf {
+// Removes the stub on drop so a panic in an earlier step still cleans up.
+struct StubFile(PathBuf);
+
+impl Drop for StubFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn write_stub() -> StubFile {
+    // Whitespace would be split by build_command in main.rs, breaking the spawn.
+    let dir = option_env!("CARGO_TARGET_TMPDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock after epoch")
         .as_nanos();
-    let path = std::env::temp_dir().join(format!(
+    let path = dir.join(format!(
         "ats-tui-poc-stub-{}-{nanos}.sh",
         std::process::id()
     ));
+    assert!(
+        !path.to_string_lossy().chars().any(char::is_whitespace),
+        "stub path {} has whitespace; ATS_MCP_CMD is split on whitespace",
+        path.display()
+    );
     std::fs::write(&path, STUB_SCRIPT).expect("write MCP stub");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
         .expect("chmod MCP stub");
-    path
+    StubFile(path)
 }
 
-/// Drives the TUI through termwright against a sh MCP stub; run with `cargo test --locked --features e2e -- --ignored`.
+/// Needs `--features e2e` and `--ignored`; drives a real ats-tui in a PTY.
 #[tokio::test]
 #[ignore = "PTY end-to-end test; needs --features e2e and a real TTY-capable env"]
 async fn e2e_boeing_inspection() {
     let stub = write_stub();
     let term = Terminal::builder()
         .size(120, 30)
-        .env("ATS_MCP_CMD", stub.to_str().expect("utf-8 stub path"))
+        .env("ATS_MCP_CMD", stub.0.to_str().expect("utf-8 stub path"))
         .timeout(STEP_TIMEOUT)
         .spawn(env!("CARGO_BIN_EXE_ats-tui"), &[])
         .await
@@ -58,12 +76,13 @@ async fn e2e_boeing_inspection() {
         .timeout(STEP_TIMEOUT)
         .await
         .expect("prompt pane drawn at startup");
-    term.type_str("/cr").await.expect("type /cr");
+    // "/cr" also matches crawl_details, so Tab completion is only proven with a unique prefix.
+    term.type_str("/crawl_l").await.expect("type /crawl_l");
     term.send_key(Key::Tab).await.expect("press Tab");
     term.expect("/crawl_list")
         .timeout(STEP_TIMEOUT)
         .await
-        .expect("Tab completes /cr to /crawl_list");
+        .expect("Tab completes /crawl_l to /crawl_list in the prompt");
     term.type_str(" --company Boeing")
         .await
         .expect("type flags");
@@ -90,6 +109,5 @@ async fn e2e_boeing_inspection() {
 
     term.send_key(Key::Alt('q')).await.expect("press Alt+q");
     let code = term.wait_exit().await.expect("ats-tui exits after Alt+q");
-    let _ = std::fs::remove_file(&stub);
     assert_eq!(code, 0, "ats-tui exited with status {code}");
 }
