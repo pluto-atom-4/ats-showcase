@@ -1191,6 +1191,112 @@ mod tests {
         assert_eq!(list.matches[0].index, 1);
     }
 
+    fn submit_line(app: &mut App, line: &str) {
+        type_line(app, line);
+        app.handle_key(press(KeyCode::Enter));
+        app.busy = false;
+        app.take_pending();
+    }
+
+    fn position(app: &App, word: &str) -> usize {
+        app.candidates
+            .iter()
+            .position(|candidate| candidate == word)
+            .expect("candidate present")
+    }
+
+    #[test]
+    fn frequently_submitted_word_ranks_before_equal_match() {
+        let mut app = App::default();
+        submit_line(&mut app, "/crawl_list");
+        submit_line(&mut app, "/crawl_details");
+        submit_line(&mut app, "/crawl_details");
+        type_line(&mut app, "/cr");
+        let list = app.suggestions.as_ref().expect("fuzzy hit");
+        assert_eq!(app.candidates[list.matches[0].index], "crawl_details");
+    }
+
+    #[test]
+    fn repeated_stats_ranks_before_query_after_submits() {
+        let mut app = App::default();
+        submit_line(&mut app, "/stats");
+        submit_line(&mut app, "/stats");
+        submit_line(&mut app, "/query python");
+        assert!(position(&app, "stats") < position(&app, "query"));
+    }
+
+    #[test]
+    fn novel_command_appears_in_suggestions_after_submit() {
+        let mut app = App::default();
+        submit_line(&mut app, "/query python");
+        type_line(&mut app, "/query py");
+        let list = app.suggestions.as_ref().expect("novel hit");
+        let words: Vec<&str> = list
+            .matches
+            .iter()
+            .map(|m| app.candidates[m.index].as_str())
+            .collect();
+        assert!(words.contains(&"query python"), "{words:?}");
+    }
+
+    #[test]
+    fn resubmitting_same_line_does_not_duplicate_history() {
+        let mut app = App::default();
+        submit_line(&mut app, "/query python");
+        submit_line(&mut app, "/query python");
+        assert_eq!(app.history, vec!["query python".to_owned()]);
+        assert_eq!(app.submit_counts["query python"], 2);
+        assert_eq!(
+            app.candidates
+                .iter()
+                .filter(|c| *c == "query python")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn fixed_word_is_counted_but_not_added_to_history() {
+        let mut app = App::default();
+        submit_line(&mut app, "/stats");
+        assert!(app.history.is_empty());
+        assert_eq!(app.submit_counts["stats"], 1);
+    }
+
+    #[test]
+    fn history_caps_at_fifty_and_evicts_oldest_with_its_count() {
+        let mut app = App::default();
+        for i in 0..51 {
+            submit_line(&mut app, &format!("/query k{i}"));
+        }
+        assert_eq!(app.history.len(), 50);
+        assert_eq!(app.history[0], "query k1");
+        assert!(!app.submit_counts.contains_key("query k0"));
+        assert!(!app.candidates.iter().any(|c| c == "query k0"));
+        assert_eq!(app.submit_counts.len(), 50);
+    }
+
+    #[test]
+    fn usage_and_non_slash_lines_are_not_recorded() {
+        let mut app = App::default();
+        submit_line(&mut app, "/query");
+        submit_line(&mut app, "/stats now");
+        submit_line(&mut app, "stats");
+        assert!(app.history.is_empty());
+        assert!(app.submit_counts.is_empty());
+    }
+
+    #[test]
+    fn better_fuzzy_match_beats_high_submit_count() {
+        let mut app = App::default();
+        for _ in 0..5 {
+            submit_line(&mut app, "/xstats");
+        }
+        type_line(&mut app, "/stats");
+        let list = app.suggestions.as_ref().expect("fuzzy hit");
+        assert_eq!(app.candidates[list.matches[0].index], "stats");
+    }
+
     fn substring_app() -> App {
         App {
             matcher: Box::new(crate::matcher::SubstringMatcher),
