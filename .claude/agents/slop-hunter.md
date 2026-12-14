@@ -1,7 +1,7 @@
 ---
 name: slop-hunter
 description: Find dead code (unreferenced functions, hooks, methods) and documentation slop (stale commented-out blocks) using the code graph; propose granular cleanup issues
-model: claude-sonnet-5 # Analysis-heavy triage
+model: claude-sonnet-5-5 # Analysis-heavy triage
 tools:
   - Read
   - Grep
