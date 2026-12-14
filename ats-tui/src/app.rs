@@ -973,6 +973,38 @@ mod tests {
     }
 
     #[test]
+    fn second_prompt_result_is_appended_after_first() {
+        let mut app = App::default();
+        start_call(&mut app, "/stats");
+        assert_eq!(app.take_pending(), Some(Command::Stats));
+        app.finish_call(Ok("jobs: 3".to_owned()));
+
+        start_call(&mut app, "/query python");
+        assert_eq!(
+            app.take_pending(),
+            Some(Command::Query {
+                keyword: "python".to_owned(),
+                min_score: 0,
+            })
+        );
+        app.finish_call(Ok("python: 2 matches".to_owned()));
+        assert!(!app.busy);
+        assert_eq!(
+            app.response.last().map(String::as_str),
+            Some("python: 2 matches")
+        );
+        assert_eq!(
+            app.response,
+            vec![
+                "> /stats".to_owned(),
+                "jobs: 3".to_owned(),
+                "> /query python".to_owned(),
+                "python: 2 matches".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn finish_call_error_replaces_marker_and_accepts_next_enter() {
         let mut app = App::default();
         type_line(&mut app, "/stats");
