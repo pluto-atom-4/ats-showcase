@@ -990,10 +990,6 @@ mod tests {
         app.finish_call(Ok("python: 2 matches".to_owned()));
         assert!(!app.busy);
         assert_eq!(
-            app.response.last().map(String::as_str),
-            Some("python: 2 matches")
-        );
-        assert_eq!(
             app.response,
             vec![
                 "> /stats".to_owned(),

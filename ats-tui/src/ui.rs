@@ -127,7 +127,6 @@ fn split_cells(
     }
 }
 
-/// Rows to skip so the newest wrapped lines fill the pane.
 fn tail_offset(lines: &[String], width: u16, height: u16) -> u16 {
     let width = usize::from(width.max(1));
     let rows: usize = lines.iter().map(|line| wrapped_rows(line, width)).sum();
