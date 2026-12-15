@@ -4,7 +4,15 @@ from pathlib import Path
 from typing import Any
 
 from ats_mcp.envelope import Envelope, ErrorInfo, Meta, Result
-from ats_mcp.wrapper import DEFAULT_WORK_ROOT, REPO_ROOT, FlagKind, run_tool
+from ats_mcp.wrapper import (
+    DEFAULT_WORK_ROOT,
+    REPO_ROOT,
+    FlagKind,
+    _Rejected,
+    _resolve_config_dir,
+    resolve_work_dir,
+    run_tool,
+)
 from src.poc.tweak.common import load_all_company_configs
 
 WORK_ROOT = DEFAULT_WORK_ROOT
@@ -32,7 +40,7 @@ ALLOWED_CRAWL_LIST: dict[str, FlagKind] = {
     "--no-headless": "bool",
     "--timeout-ms": "int",
     "--output-dir": "output_dir",
-    "--config-dir": "str",
+    "--config-dir": "config_dir",
 }
 
 TOOL_FLAGS: dict[str, dict[str, FlagKind]] = {
@@ -51,16 +59,16 @@ def flags_meta(tool: str) -> dict[str, Any]:
 Entries = list[dict[str, Any]]
 
 
-def _company_key(company: str) -> str | None:
+def _company_key(company: str, config_dir: Path) -> str | None:
     try:
-        merged = load_all_company_configs(str(CONFIG_DIR))
+        merged = load_all_company_configs(str(config_dir))
     except (OSError, ValueError):
         return None
     wanted = company.strip().lower()
     for key, cfg in merged.items():
         name = str(cfg.get("name", "")) if isinstance(cfg, dict) else ""
         if wanted in {key.lower(), name.strip().lower()}:
-            return key
+            return str(key)
     return None
 
 
@@ -132,7 +140,7 @@ async def crawl_details(input: str, max_jobs: int | None = None, log_level: str 
 
 async def batch_processor(input_path: str, company: str | None = None, log_level: str = "info") -> Envelope:
     """Run the batch processor over a details JSON inside the work root."""
-    if company is not None and _company_key(company) is None:
+    if company is not None and _company_key(company, CONFIG_DIR) is None:
         return _bad_arguments("batch_processor", f"company not in config: {company}")
     output = WORK_ROOT / f"{Path(input_path).stem}_results.json"
     args = {"--input-path": input_path, "--output-json": str(output), "--config-dir": str(CONFIG_DIR)}
@@ -149,15 +157,27 @@ async def batch_processor(input_path: str, company: str | None = None, log_level
     return _summarize(env, _batch_counts)
 
 
-async def crawl_list(company: str, headless: bool = True, timeout_ms: int = 30000, log_level: str = "info") -> Envelope:
+async def crawl_list(
+    company: str,
+    headless: bool = True,
+    timeout_ms: int = 30000,
+    log_level: str = "info",
+    output_dir: str | None = None,
+    config_dir: str | None = None,
+) -> Envelope:
     """Crawl one configured company's listing page into the work root."""
-    key = _company_key(company)
+    try:
+        out_dir = str(WORK_ROOT) if output_dir is None else str(resolve_work_dir(output_dir, WORK_ROOT))
+        cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
+    except _Rejected as exc:
+        return _bad_arguments("crawl_list", str(exc))
+    key = _company_key(company, cfg_dir)
     if key is None:
         return _bad_arguments("crawl_list", f"company not in config: {company}")
     args = {
         "--company": key,
-        "--output-dir": str(WORK_ROOT),
-        "--config-dir": str(CONFIG_DIR),
+        "--output-dir": out_dir,
+        "--config-dir": str(cfg_dir),
         "--timeout-ms": str(timeout_ms),
         ("--headless" if headless else "--no-headless"): "true",
     }

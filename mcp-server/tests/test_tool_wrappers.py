@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 import ats_mcp.tools as tools
+import ats_mcp.wrapper as wrapper
 from ats_mcp.envelope import Envelope
 from ats_mcp.wrapper import FlagKind, Runner, run_tool
 
@@ -80,9 +81,11 @@ class Harness:
 def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:
     root = tmp_path / "work"
     root.mkdir()
-    config = tmp_path / "config"
-    config.mkdir()
+    repo = tmp_path / "repo"
+    config = repo / "config"
+    config.mkdir(parents=True)
     (config / "companies.json").write_text(json.dumps({"companies": {"Acme": {"name": "Acme Corp"}}}))
+    monkeypatch.setattr(wrapper, "REPO_ROOT", repo)
     monkeypatch.setattr(tools, "WORK_ROOT", root)
     monkeypatch.setattr(tools, "CONFIG_DIR", config)
     yield Harness(root, monkeypatch)
@@ -235,3 +238,103 @@ def test_crawl_list_passes_timeout_ms(harness: Harness) -> None:
 
     argv = harness.argvs[0]
     assert argv[argv.index("--timeout-ms") + 1] == "1234"
+
+
+def test_crawl_list_default_dirs_unchanged(harness: Harness) -> None:
+    harness.install(_dir_writer([]))
+
+    asyncio.run(tools.crawl_list("Acme"))
+
+    argv = harness.argvs[0]
+    assert argv[argv.index("--output-dir") + 1] == str(harness.root)
+    assert argv[argv.index("--config-dir") + 1] == str(tools.CONFIG_DIR)
+
+
+def test_crawl_list_custom_output_dir_under_work_root_is_used(harness: Harness) -> None:
+    out = harness.root / "sub"
+    out.mkdir()
+    payload = [{"title": "a"}]
+    harness.install(_dir_writer(payload))
+
+    env = asyncio.run(tools.crawl_list("Acme", output_dir=str(out)))
+
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.output_path == str(out / "Acme_jobs.json")
+    assert json.loads((out / "Acme_jobs.json").read_text()) == payload
+    argv = harness.argvs[0]
+    assert argv[argv.index("--output-dir") + 1] == str(out.resolve())
+
+
+def test_crawl_list_output_dir_outside_work_root_is_bad_arguments(harness: Harness) -> None:
+    outside = harness.root.parent / "elsewhere"
+    outside.mkdir()
+    harness.install(_dir_writer([]))
+
+    env = asyncio.run(tools.crawl_list("Acme", output_dir=str(outside)))
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message.startswith("path outside work root")
+    assert harness.argvs == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "message"),
+    [
+        (lambda h: h.root, "config dir outside repo root"),
+        (lambda h: h.root.parent / "repo" / "nope", "config dir missing or not a directory"),
+        (lambda h: h.root.parent / "repo" / "config" / "companies.json", "config dir missing or not a directory"),
+    ],
+    ids=["outside_repo", "missing", "plain_file"],
+)
+def test_crawl_list_bad_config_dir_is_bad_arguments(harness: Harness, setup: Any, message: str) -> None:
+    harness.install(_dir_writer([]))
+
+    env = asyncio.run(tools.crawl_list("Nobody", config_dir=str(setup(harness))))
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == message
+    assert harness.argvs == []
+
+
+def test_crawl_list_company_lookup_uses_client_config_dir(harness: Harness) -> None:
+    alt = harness.root.parent / "repo" / "alt"
+    alt.mkdir()
+    (alt / "companies.json").write_text(json.dumps({"companies": {"Beta": {"name": "Beta Ltd"}}}))
+    beta_writer = (
+        "import sys, pathlib; a = sys.argv[1:]; "
+        "d = pathlib.Path(a[a.index('--output-dir') + 1]); "
+        "(d / 'Beta_jobs.json').write_text('[]'); print('wrote output')"
+    )
+    harness.install(beta_writer)
+
+    env = asyncio.run(tools.crawl_list("Beta", config_dir=str(alt)))
+    assert env.ok is True
+    argv = harness.argvs[0]
+    assert argv[argv.index("--config-dir") + 1] == str(alt.resolve())
+    assert argv[argv.index("--company") + 1] == "Beta"
+
+    harness.argvs.clear()
+    env = asyncio.run(tools.crawl_list("Acme", config_dir=str(alt)))
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert harness.argvs == []
+
+
+def test_crawl_list_config_dir_validated_before_company_lookup(harness: Harness) -> None:
+    harness.install(_dir_writer([]))
+
+    env = asyncio.run(tools.crawl_list("Nobody", config_dir=str(harness.root.parent / "repo" / "nope")))
+
+    assert env.error is not None
+    assert env.error.message == "config dir missing or not a directory"
+
+
+def test_crawl_list_allow_list_kinds_for_dir_flags() -> None:
+    assert tools.ALLOWED_CRAWL_LIST["--config-dir"] == "config_dir"
+    assert tools.ALLOWED_CRAWL_LIST["--output-dir"] == "output_dir"
