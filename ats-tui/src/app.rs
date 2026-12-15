@@ -6,6 +6,7 @@ use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
+use crate::tool_catalog::{ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
 
 const USAGE_HINT: &str =
@@ -180,6 +181,7 @@ pub struct App {
     pub key_log: Box<dyn KeyLog>,
     pub in_flight: Option<&'static str>,
     pub show_python: bool,
+    pub(crate) catalog: ToolCatalog,
     // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
     pub(crate) history: Vec<String>,
     pub(crate) submit_counts: HashMap<String, u32>,
@@ -207,6 +209,7 @@ impl Default for App {
             key_log: Box::new(NoKeyLog),
             in_flight: None,
             show_python: false,
+            catalog: ToolCatalog::default(),
             history: Vec::new(),
             submit_counts: HashMap::new(),
         };
@@ -353,6 +356,29 @@ impl App {
         if let Some((_, focus)) = self.floating.take() {
             self.focus = focus;
         }
+    }
+
+    /// Replaces the tool parameter catalog used for Space hints.
+    pub fn set_catalog(&mut self, catalog: ToolCatalog) {
+        self.catalog = catalog;
+    }
+
+    /// The next parameter of the typed command, shown only after a trailing space.
+    // Run 3 (ui.rs) is the first caller; the bin build warns dead_code until then.
+    #[allow(dead_code)]
+    pub fn param_hint(&self) -> Option<&ParamHint> {
+        if !self.prompt.ends_with(char::is_whitespace) {
+            return None;
+        }
+        let mut words = self
+            .prompt
+            .trim_start()
+            .strip_prefix('/')?
+            .split_whitespace();
+        let word = words.next()?.to_ascii_lowercase();
+        let completed = words.count();
+        let tool = tool_for_word(&word)?;
+        self.catalog.params(tool).get(completed)
     }
 
     /// Recomputes the suggestion list from the prompt minus a leading `/`; an empty word or no match hides it.
@@ -515,6 +541,17 @@ fn tool_name(command: &Command) -> Option<&'static str> {
     }
 }
 
+fn tool_for_word(word: &str) -> Option<&'static str> {
+    match word {
+        "stats" => Some("get_stats"),
+        "query" => Some("query_jobs"),
+        "crawl_list" => Some("crawl_list"),
+        "crawl_details" => Some("crawl_details"),
+        "batch_processor" => Some("batch_processor"),
+        _ => None,
+    }
+}
+
 fn is_envelope_tool(tool: &str) -> bool {
     matches!(tool, "crawl_list" | "crawl_details" | "batch_processor")
 }
@@ -537,6 +574,7 @@ fn leaf_ids(cells: &[Cell], out: &mut Vec<&'static str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn press(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
@@ -1796,5 +1834,82 @@ mod tests {
                 args: vec!["--company".to_owned(), "Boeing".to_owned()],
             })
         );
+    }
+
+    fn hint_tool(name: &'static str, schema: serde_json::Value) -> rmcp::model::Tool {
+        let serde_json::Value::Object(map) = schema else {
+            panic!("schema must be an object");
+        };
+        rmcp::model::Tool::new(name, "test tool", std::sync::Arc::new(map))
+    }
+
+    fn query_catalog() -> ToolCatalog {
+        ToolCatalog::from_tools(&[
+            hint_tool(
+                "query_jobs",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "keyword": {"type": "string"},
+                        "min_score": {"type": "integer"}
+                    },
+                    "required": ["keyword"]
+                }),
+            ),
+            hint_tool("get_stats", json!({"type": "object"})),
+        ])
+    }
+
+    fn hint_app(line: &str, catalog: ToolCatalog) -> App {
+        let mut app = App::default();
+        app.set_catalog(catalog);
+        type_line(&mut app, line);
+        app
+    }
+
+    fn hint_name(app: &App) -> Option<&str> {
+        app.param_hint().map(|hint| hint.name.as_str())
+    }
+
+    #[test]
+    fn space_after_query_hints_first_param() {
+        let app = hint_app("/query ", query_catalog());
+        assert_eq!(hint_name(&app), Some("keyword"));
+    }
+
+    #[test]
+    fn space_after_first_arg_hints_second_param() {
+        let app = hint_app("/query foo ", query_catalog());
+        assert_eq!(hint_name(&app), Some("min_score"));
+    }
+
+    #[test]
+    fn all_params_typed_gives_no_hint() {
+        let app = hint_app("/query foo 50 ", query_catalog());
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn no_hint_without_trailing_space() {
+        let app = hint_app("/query fo", query_catalog());
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn stats_space_gives_no_hint() {
+        let app = hint_app("/stats ", query_catalog());
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn unknown_command_space_gives_no_hint() {
+        let app = hint_app("/bogus ", query_catalog());
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn empty_catalog_gives_no_hint() {
+        let app = hint_app("/query ", ToolCatalog::default());
+        assert_eq!(hint_name(&app), None);
     }
 }
