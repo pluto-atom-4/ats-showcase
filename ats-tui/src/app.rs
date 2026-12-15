@@ -1421,6 +1421,48 @@ mod tests {
     }
 
     #[test]
+    fn tab_without_catalog_params_keeps_prompt_unchanged() {
+        let mut app = App::default();
+        type_line(&mut app, "/que");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/query");
+        assert_eq!(app.cursor, 6);
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn tab_on_command_with_params_appends_space_and_hints() {
+        let mut app = App::default();
+        app.set_catalog(query_catalog());
+        type_line(&mut app, "/qu");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/query ");
+        assert_eq!(app.cursor, 7);
+        assert_eq!(hint_name(&app), Some("keyword"));
+    }
+
+    #[test]
+    fn tab_on_command_without_params_adds_no_space() {
+        let mut app = App::default();
+        app.set_catalog(query_catalog());
+        type_line(&mut app, "/sta");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/stats");
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn tab_hint_disappears_once_argument_is_typed() {
+        let mut app = App::default();
+        app.set_catalog(query_catalog());
+        type_line(&mut app, "/qu");
+        app.handle_key(press(KeyCode::Tab));
+        type_line(&mut app, "foo");
+        assert_eq!(app.prompt, "/query foo");
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
     fn enter_submits_prompt_as_typed_not_suggestion() {
         let mut app = App::default();
         type_line(&mut app, "/qu");
