@@ -608,7 +608,6 @@ panes = [
         app
     }
 
-    // Returns the prompt's input row (where the hint renders) and the full frame buffer.
     fn prompt_input_row(app: &App) -> (String, u16, Buffer) {
         let buffer = render(app, 120, 30);
         let [prompt, _, _] = default_areas(120, 30);
