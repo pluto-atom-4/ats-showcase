@@ -11,9 +11,11 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 use tokio::process::Command;
 
+use crate::app::{TOOL_BATCH_PROCESSOR, TOOL_CRAWL_DETAILS, TOOL_CRAWL_LIST};
+
 // Longer than the Python wrapper's own timeout, so the wrapper reports first.
 const TOOL_WAIT: Duration = Duration::from_secs(11 * 60);
-const LOG_LEVEL_TOOLS: &[&str] = &["crawl_list", "crawl_details", "batch_processor"];
+const LOG_LEVEL_TOOLS: &[&str] = &[TOOL_CRAWL_LIST, TOOL_CRAWL_DETAILS, TOOL_BATCH_PROCESSOR];
 
 #[derive(Debug, Error)]
 pub enum McpClientError {
@@ -249,12 +251,12 @@ mod tests {
 
     #[test]
     fn call_tool_sends_log_level_on_crawl_tools() {
-        for name in ["crawl_list", "crawl_details", "batch_processor"] {
+        for name in [TOOL_CRAWL_LIST, TOOL_CRAWL_DETAILS, TOOL_BATCH_PROCESSOR] {
             let args = tool_arguments(name, None, Some("info")).expect("arguments");
             assert_eq!(args["log_level"], "info", "{name}");
         }
         let existing = json!({"company": "acme"}).as_object().cloned();
-        let args = tool_arguments("crawl_list", existing, Some("debug")).expect("arguments");
+        let args = tool_arguments(TOOL_CRAWL_LIST, existing, Some("debug")).expect("arguments");
         assert_eq!(args["company"], "acme");
         assert_eq!(args["log_level"], "debug");
     }
