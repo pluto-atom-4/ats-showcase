@@ -16,7 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use app::{App, Command};
+use app::{
+    App, Command, TOOL_BATCH_PROCESSOR, TOOL_CRAWL_DETAILS, TOOL_CRAWL_LIST, TOOL_QUERY, TOOL_STATS,
+};
 use crossterm::event::{self, Event};
 use log::LevelFilter;
 use matcher::Matcher;
@@ -330,19 +332,20 @@ fn flags_to_json(args: &[String], allowed: &[FlagSpec]) -> Result<Value, String>
 fn tool_request(command: Command) -> Result<Option<(&'static str, Value)>, String> {
     Ok(match command {
         Command::Usage => None,
-        Command::Stats => Some(("get_stats", json!({}))),
+        Command::Stats => Some((TOOL_STATS, json!({}))),
         Command::Query { keyword, min_score } => Some((
-            "query_jobs",
+            TOOL_QUERY,
             json!({ "keyword": keyword, "min_score": min_score }),
         )),
         Command::CrawlList { args } => {
-            Some(("crawl_list", flags_to_json(&args, CRAWL_LIST_FLAGS)?))
+            Some((TOOL_CRAWL_LIST, flags_to_json(&args, CRAWL_LIST_FLAGS)?))
         }
-        Command::CrawlDetails { args } => {
-            Some(("crawl_details", flags_to_json(&args, CRAWL_DETAILS_FLAGS)?))
-        }
+        Command::CrawlDetails { args } => Some((
+            TOOL_CRAWL_DETAILS,
+            flags_to_json(&args, CRAWL_DETAILS_FLAGS)?,
+        )),
         Command::BatchProcessor { args } => Some((
-            "batch_processor",
+            TOOL_BATCH_PROCESSOR,
             flags_to_json(&args, BATCH_PROCESSOR_FLAGS)?,
         )),
     })
