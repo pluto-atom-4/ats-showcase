@@ -112,7 +112,7 @@ def test_allowed_flags_meta_matches_allowed_tables() -> None:
     }
 
     for name, table in tables.items():
-        entries = tools[name].meta["ats/allowedFlags"]
+        entries = (tools[name].meta or {})["ats/allowedFlags"]
         assert [e["flag"] for e in entries] == list(table.keys())
         assert [e["kind"] for e in entries] == list(table.values())
         assert all(e["required"] is False for e in entries)
