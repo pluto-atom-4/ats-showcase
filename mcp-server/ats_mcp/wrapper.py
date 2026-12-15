@@ -17,7 +17,7 @@ MAX_STREAM_BYTES = 4 * 1024 * 1024
 DEFAULT_LOG_LEVEL: LogLevel = "info"
 OUTPUT_FLAG = "--output"
 
-FlagKind = Literal["int", "str", "bool", "input_path", "output_path", "output_dir"]
+FlagKind = Literal["int", "str", "bool", "input_path", "output_path", "output_dir", "config_dir"]
 Runner = Callable[[list[str]], Awaitable[asyncio.subprocess.Process]]
 
 _LEVEL_RANK: dict[str, int] = {"error": 0, "warn": 1, "info": 2, "debug": 3, "trace": 4}
@@ -79,7 +79,25 @@ def _resolve_under(value: str, root: Path) -> Path:
     return resolved
 
 
+def resolve_work_dir(value: str, root: Path) -> Path:
+    return _resolve_under(value, root.resolve())
+
+
+def _resolve_config_dir(value: str) -> Path:
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        candidate = REPO_ROOT / candidate
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(REPO_ROOT):
+        raise _Rejected("bad_arguments", "config dir outside repo root")
+    if not resolved.is_dir():
+        raise _Rejected("bad_arguments", "config dir missing or not a directory")
+    return resolved
+
+
 def _flag_argv(flag: str, kind: FlagKind, value: str, root: Path) -> list[str]:
+    if kind == "config_dir":
+        return [flag, str(_resolve_config_dir(value))]
     if kind == "int":
         try:
             int(value)
