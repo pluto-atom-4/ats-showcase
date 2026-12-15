@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from ats_mcp import wrapper
 from ats_mcp.envelope import Envelope, LogRecord
-from ats_mcp.wrapper import MAX_STREAM_BYTES, FlagKind, Runner, run_tool
+from ats_mcp.wrapper import MAX_STREAM_BYTES, FlagKind, Runner, _Rejected, resolve_work_dir, run_tool
 
 ALLOWED: Mapping[str, FlagKind] = {
     "--input": "input_path",
@@ -374,3 +375,120 @@ def test_output_name_misuse_rejected_before_spawn(tmp_path: Path, mode: str, nam
     assert env.error is not None
     assert env.error.code == "bad_arguments"
     assert seen == []
+
+
+CONFIG_ALLOWED: Mapping[str, FlagKind] = {"--config-dir": "config_dir", "--output": "output_path"}
+
+
+@pytest.fixture
+def fake_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    monkeypatch.setattr(wrapper, "REPO_ROOT", repo)
+    return repo
+
+
+def _config_call(root: Path, runner: Runner, config_dir: str) -> Envelope:
+    args = {"--config-dir": config_dir, "--output": str(root / "out.json")}
+    return _call(root, runner, args, CONFIG_ALLOWED)
+
+
+def test_config_dir_inside_repo_accepted(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), str(fake_repo / "config"))
+    assert env.ok is True
+    assert seen[0][1:3] == ["--config-dir", str((fake_repo / "config").resolve())]
+
+
+def test_config_dir_relative_resolves_against_repo_root(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), "config")
+    assert env.ok is True
+    assert seen[0][1:3] == ["--config-dir", str(fake_repo / "config")]
+
+
+def test_config_dir_outside_repo_rejected(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), str(outside))
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == "config dir outside repo root"
+    assert seen == []
+
+
+def test_config_dir_relative_escape_rejected(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    (tmp_path / "sibling").mkdir()
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), os.path.join(os.pardir, "sibling"))
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == "config dir outside repo root"
+    assert seen == []
+
+
+def test_config_dir_symlink_escaping_repo_rejected(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (fake_repo / "link").symlink_to(outside, target_is_directory=True)
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), str(fake_repo / "link"))
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == "config dir outside repo root"
+    assert seen == []
+
+
+def test_config_dir_missing_rejected(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), str(fake_repo / "nope"))
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == "config dir missing or not a directory"
+    assert seen == []
+
+
+def test_config_dir_plain_file_rejected(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    (fake_repo / "config" / "companies.json").write_text("{}")
+    seen: list[list[str]] = []
+    env = _config_call(root, _child(WRITE_OUTPUT, seen), str(fake_repo / "config" / "companies.json"))
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == "config dir missing or not a directory"
+    assert seen == []
+
+
+def test_existing_work_root_message_unchanged(tmp_path: Path, fake_repo: Path) -> None:
+    root = _work(tmp_path)
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}")
+    seen: list[list[str]] = []
+    args = {"--input": str(outside), "--output": str(root / "out.json")}
+    env = _call(root, _child(WRITE_OUTPUT, seen), args, ALLOWED)
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == f"path outside work root: {outside}"
+    assert seen == []
+
+
+def test_resolve_work_dir_accepts_dir_under_root(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    (root / "data").mkdir()
+    assert resolve_work_dir(str(root / "data"), root) == (root / "data").resolve()
+
+
+def test_resolve_work_dir_rejects_escape(tmp_path: Path) -> None:
+    root = _work(tmp_path)
+    with pytest.raises(_Rejected, match="path outside work root"):
+        resolve_work_dir(str(tmp_path), root)
+    with pytest.raises(_Rejected, match="path outside work root"):
+        resolve_work_dir(os.path.join(os.pardir, "x"), root)
