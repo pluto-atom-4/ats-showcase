@@ -25,13 +25,13 @@ ALLOWED_DETAILS: dict[str, FlagKind] = {
     "--input": "input_path",
     "--max-jobs": "int",
     "--output": "output_path",
-    "--config-dir": "str",
+    "--config-dir": "config_dir",
 }
 ALLOWED_BATCH: dict[str, FlagKind] = {
     "--input-path": "input_path",
     "--company": "str",
     "--output-json": "output_path",
-    "--config-dir": "str",
+    "--config-dir": "config_dir",
 }
 
 ALLOWED_CRAWL_LIST: dict[str, FlagKind] = {
@@ -121,10 +121,21 @@ def _summarize(env: Envelope, count: Callable[[Entries], dict[str, int]]) -> Env
     return Envelope(tool=env.tool, ok=True, result=result, error=None, log=env.log, meta=env.meta)
 
 
-async def crawl_details(input: str, max_jobs: int | None = None, log_level: str = "info") -> Envelope:
+async def crawl_details(
+    input: str,
+    max_jobs: int | None = None,
+    log_level: str = "info",
+    output_dir: str | None = None,
+    config_dir: str | None = None,
+) -> Envelope:
     """Fetch job detail pages for a listing JSON inside the work root."""
-    output = WORK_ROOT / f"{Path(input).stem}_details.json"
-    args = {"--input": input, "--output": str(output), "--config-dir": str(CONFIG_DIR)}
+    try:
+        base = WORK_ROOT if output_dir is None else resolve_work_dir(output_dir, WORK_ROOT)
+        cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
+    except _Rejected as exc:
+        return _bad_arguments("crawl_details", str(exc))
+    output = base / f"{Path(input).stem}_details.json"
+    args = {"--input": input, "--output": str(output), "--config-dir": str(cfg_dir)}
     if max_jobs is not None:
         args["--max-jobs"] = str(max_jobs)
     env = await run_tool(
@@ -138,12 +149,23 @@ async def crawl_details(input: str, max_jobs: int | None = None, log_level: str 
     return _summarize(env, _detail_counts)
 
 
-async def batch_processor(input_path: str, company: str | None = None, log_level: str = "info") -> Envelope:
+async def batch_processor(
+    input_path: str,
+    company: str | None = None,
+    log_level: str = "info",
+    output_dir: str | None = None,
+    config_dir: str | None = None,
+) -> Envelope:
     """Run the batch processor over a details JSON inside the work root."""
-    if company is not None and _company_key(company, CONFIG_DIR) is None:
+    try:
+        base = WORK_ROOT if output_dir is None else resolve_work_dir(output_dir, WORK_ROOT)
+        cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
+    except _Rejected as exc:
+        return _bad_arguments("batch_processor", str(exc))
+    if company is not None and _company_key(company, cfg_dir) is None:
         return _bad_arguments("batch_processor", f"company not in config: {company}")
-    output = WORK_ROOT / f"{Path(input_path).stem}_results.json"
-    args = {"--input-path": input_path, "--output-json": str(output), "--config-dir": str(CONFIG_DIR)}
+    output = base / f"{Path(input_path).stem}_results.json"
+    args = {"--input-path": input_path, "--output-json": str(output), "--config-dir": str(cfg_dir)}
     if company is not None:
         args["--company"] = company
     env = await run_tool(

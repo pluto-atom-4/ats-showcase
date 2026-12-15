@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import sys
 from collections.abc import Iterator, Mapping
@@ -338,3 +339,135 @@ def test_crawl_list_config_dir_validated_before_company_lookup(harness: Harness)
 def test_crawl_list_allow_list_kinds_for_dir_flags() -> None:
     assert tools.ALLOWED_CRAWL_LIST["--config-dir"] == "config_dir"
     assert tools.ALLOWED_CRAWL_LIST["--output-dir"] == "output_dir"
+
+
+def _source(harness: Harness, name: str) -> Path:
+    path = harness.root / name
+    path.write_text("[]")
+    return path
+
+
+def test_crawl_details_default_args_unchanged(harness: Harness) -> None:
+    source = _source(harness, "listing.json")
+    harness.install(_writer("--output", []))
+
+    asyncio.run(tools.crawl_details(str(source)))
+
+    argv = harness.argvs[0]
+    assert argv[argv.index("--output") + 1] == str(harness.root / "listing_details.json")
+    assert argv[argv.index("--config-dir") + 1] == str(tools.CONFIG_DIR)
+
+
+def test_batch_processor_default_args_unchanged(harness: Harness) -> None:
+    source = _source(harness, "details.json")
+    harness.install(_writer("--output-json", []))
+
+    asyncio.run(tools.batch_processor(str(source)))
+
+    argv = harness.argvs[0]
+    assert argv[argv.index("--output-json") + 1] == str(harness.root / "details_results.json")
+    assert argv[argv.index("--config-dir") + 1] == str(tools.CONFIG_DIR)
+
+
+def test_crawl_details_custom_output_dir_names_file_server_side(harness: Harness) -> None:
+    source = _source(harness, "listing.json")
+    out = harness.root / "sub"
+    out.mkdir()
+    payload = [{"id": "1", "description": "x"}]
+    harness.install(_writer("--output", payload))
+
+    env = asyncio.run(tools.crawl_details(str(source), output_dir=str(out)))
+
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.output_path == str(out / "listing_details.json")
+    assert json.loads((out / "listing_details.json").read_text()) == payload
+
+
+def test_batch_processor_custom_output_dir_names_file_server_side(harness: Harness) -> None:
+    source = _source(harness, "details.json")
+    out = harness.root / "sub"
+    out.mkdir()
+    harness.install(_writer("--output-json", []))
+
+    env = asyncio.run(tools.batch_processor(str(source), output_dir=str(out)))
+
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.output_path == str(out / "details_results.json")
+
+
+@pytest.mark.parametrize("tool", ["crawl_details", "batch_processor"])
+def test_output_dir_outside_work_root_is_bad_arguments(harness: Harness, tool: str) -> None:
+    source = _source(harness, "in.json")
+    outside = harness.root.parent / "elsewhere"
+    outside.mkdir()
+    harness.install(_writer("--output", []))
+    call = getattr(tools, tool)
+
+    env = asyncio.run(call(str(source), output_dir=str(outside)))
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message.startswith("path outside work root")
+    assert harness.argvs == []
+
+
+@pytest.mark.parametrize("tool", ["crawl_details", "batch_processor"])
+def test_file_name_is_not_client_controlled(tool: str) -> None:
+    params = inspect.signature(getattr(tools, tool)).parameters
+    assert not {"output", "output_name", "output_json", "output_path"} & set(params)
+
+
+@pytest.mark.parametrize("tool", ["crawl_details", "batch_processor"])
+@pytest.mark.parametrize(
+    ("setup", "message"),
+    [
+        (lambda h: h.root, "config dir outside repo root"),
+        (lambda h: h.root.parent / "repo" / "nope", "config dir missing or not a directory"),
+        (lambda h: h.root.parent / "repo" / "config" / "companies.json", "config dir missing or not a directory"),
+    ],
+    ids=["outside_repo", "missing", "plain_file"],
+)
+def test_bad_config_dir_rejected_before_company_lookup(harness: Harness, tool: str, setup: Any, message: str) -> None:
+    source = _source(harness, "in.json")
+    harness.install(_writer("--output", []))
+    call = getattr(tools, tool)
+    kwargs: dict[str, Any] = {"config_dir": str(setup(harness))}
+    if tool == "batch_processor":
+        kwargs["company"] = "Nobody"
+
+    env = asyncio.run(call(str(source), **kwargs))
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message == message
+    assert harness.argvs == []
+
+
+def test_batch_company_lookup_uses_client_config_dir(harness: Harness) -> None:
+    source = _source(harness, "details.json")
+    alt = harness.root.parent / "repo" / "alt"
+    alt.mkdir()
+    (alt / "companies.json").write_text(json.dumps({"companies": {"Beta": {"name": "Beta Ltd"}}}))
+    harness.install(_writer("--output-json", []))
+
+    env = asyncio.run(tools.batch_processor(str(source), company="Beta", config_dir=str(alt)))
+    assert env.ok is True
+    argv = harness.argvs[0]
+    assert argv[argv.index("--config-dir") + 1] == str(alt.resolve())
+    assert argv[argv.index("--company") + 1] == "Beta"
+
+    harness.argvs.clear()
+    env = asyncio.run(tools.batch_processor(str(source), company="Acme", config_dir=str(alt)))
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert harness.argvs == []
+
+
+def test_details_and_batch_allow_list_kinds_for_config_dir() -> None:
+    assert tools.ALLOWED_DETAILS["--config-dir"] == "config_dir"
+    assert tools.ALLOWED_BATCH["--config-dir"] == "config_dir"
