@@ -22,6 +22,11 @@ const COMMAND_WORDS: [&str; 5] = [
     "batch_processor",
 ];
 const HISTORY_CAP: usize = 50;
+pub(crate) const TOOL_STATS: &str = "get_stats";
+pub(crate) const TOOL_QUERY: &str = "query_jobs";
+pub(crate) const TOOL_CRAWL_LIST: &str = "crawl_list";
+pub(crate) const TOOL_CRAWL_DETAILS: &str = "crawl_details";
+pub(crate) const TOOL_BATCH_PROCESSOR: &str = "batch_processor";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -534,27 +539,30 @@ impl App {
 fn tool_name(command: &Command) -> Option<&'static str> {
     match command {
         Command::Usage => None,
-        Command::Stats => Some("get_stats"),
-        Command::Query { .. } => Some("query_jobs"),
-        Command::CrawlList { .. } => Some("crawl_list"),
-        Command::CrawlDetails { .. } => Some("crawl_details"),
-        Command::BatchProcessor { .. } => Some("batch_processor"),
+        Command::Stats => Some(TOOL_STATS),
+        Command::Query { .. } => Some(TOOL_QUERY),
+        Command::CrawlList { .. } => Some(TOOL_CRAWL_LIST),
+        Command::CrawlDetails { .. } => Some(TOOL_CRAWL_DETAILS),
+        Command::BatchProcessor { .. } => Some(TOOL_BATCH_PROCESSOR),
     }
 }
 
 fn tool_for_word(word: &str) -> Option<&'static str> {
     match word {
-        "stats" => Some("get_stats"),
-        "query" => Some("query_jobs"),
-        "crawl_list" => Some("crawl_list"),
-        "crawl_details" => Some("crawl_details"),
-        "batch_processor" => Some("batch_processor"),
+        "stats" => Some(TOOL_STATS),
+        "query" => Some(TOOL_QUERY),
+        "crawl_list" => Some(TOOL_CRAWL_LIST),
+        "crawl_details" => Some(TOOL_CRAWL_DETAILS),
+        "batch_processor" => Some(TOOL_BATCH_PROCESSOR),
         _ => None,
     }
 }
 
 fn is_envelope_tool(tool: &str) -> bool {
-    matches!(tool, "crawl_list" | "crawl_details" | "batch_processor")
+    matches!(
+        tool,
+        TOOL_CRAWL_LIST | TOOL_CRAWL_DETAILS | TOOL_BATCH_PROCESSOR
+    )
 }
 
 fn log_outcome(tool: Option<&str>, outcome: &str) {
