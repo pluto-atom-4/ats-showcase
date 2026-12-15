@@ -35,6 +35,19 @@ ALLOWED_CRAWL_LIST: dict[str, FlagKind] = {
     "--config-dir": "str",
 }
 
+TOOL_FLAGS: dict[str, dict[str, FlagKind]] = {
+    "crawl_list": ALLOWED_CRAWL_LIST,
+    "crawl_details": ALLOWED_DETAILS,
+    "batch_processor": ALLOWED_BATCH,
+}
+
+
+def flags_meta(tool: str) -> dict[str, Any]:
+    return {
+        "ats/allowedFlags": [{"flag": flag, "kind": kind, "required": False} for flag, kind in TOOL_FLAGS[tool].items()]
+    }
+
+
 Entries = list[dict[str, Any]]
 
 
