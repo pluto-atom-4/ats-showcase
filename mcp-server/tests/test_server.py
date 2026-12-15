@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from ats_mcp import server
+from ats_mcp.tools import ALLOWED_BATCH, ALLOWED_CRAWL_LIST, ALLOWED_DETAILS
 from src.storage.assessment_store import AssessmentStore
 
 
@@ -100,3 +101,33 @@ def test_log_level_exposed_only_on_crawl_tools() -> None:
         assert "log_level" in tools[name].input_schema["properties"]
     for name in ("query_jobs", "get_stats"):
         assert "log_level" not in tools[name].input_schema["properties"]
+
+
+def test_allowed_flags_meta_matches_allowed_tables() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    tables = {
+        "crawl_list": ALLOWED_CRAWL_LIST,
+        "crawl_details": ALLOWED_DETAILS,
+        "batch_processor": ALLOWED_BATCH,
+    }
+
+    for name, table in tables.items():
+        entries = tools[name].meta["ats/allowedFlags"]
+        assert [e["flag"] for e in entries] == list(table.keys())
+        assert [e["kind"] for e in entries] == list(table.values())
+        assert all(e["required"] is False for e in entries)
+
+
+def test_allowed_flags_meta_absent_on_query_and_stats_tools() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+
+    for name in ("query_jobs", "get_stats"):
+        assert not (tools[name].meta or {}).get("ats/allowedFlags")
+
+
+def test_allowed_flags_not_in_crawl_details_input_schema() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    schema = tools["crawl_details"].input_schema
+
+    assert set(schema["properties"]) == {"input", "max_jobs", "log_level"}
+    assert "ats/allowedFlags" not in schema
