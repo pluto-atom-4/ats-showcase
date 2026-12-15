@@ -318,7 +318,6 @@ impl App {
         }
     }
 
-    /// Modal: only Esc, Up/Down and PageUp/PageDown act while the window is open.
     fn handle_floating_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc => self.close_floating(),
