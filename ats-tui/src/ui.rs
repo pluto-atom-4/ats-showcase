@@ -195,7 +195,19 @@ pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> 
 
 // The input line comes first so list rows that overflow the pane are clipped, never the input.
 fn prompt_body(app: &App) -> Paragraph<'_> {
-    let mut lines = vec![input_line(app)];
+    let mut input = input_line(app);
+    if let Some(hint) = app.param_hint() {
+        let (open, close) = if hint.required {
+            ("<", ">")
+        } else {
+            ("[", "]")
+        };
+        input.spans.push(Span::styled(
+            format!("{open}{}{close}", hint.name),
+            Style::new().add_modifier(Modifier::DIM),
+        ));
+    }
+    let mut lines = vec![input];
     if let Some(list) = &app.suggestions {
         lines.extend(list.matches.iter().enumerate().map(|(row, m)| {
             suggestion_line(
@@ -577,6 +589,53 @@ panes = [
         assert!(row_text(&buffer, 1).starts_with("│qu"));
         assert!(!row_text(&buffer, 1).contains("query"));
         assert!(!row_text(&buffer, 2).contains("query"));
+    }
+
+    fn hinted_app(prompt: &str) -> App {
+        let serde_json::Value::Object(schema) = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "keyword": {"type": "string"},
+                "min_score": {"type": "integer"}
+            },
+            "required": ["keyword"]
+        }) else {
+            unreachable!("schema literal is an object");
+        };
+        let tool = rmcp::model::Tool::new("query_jobs", "test", std::sync::Arc::new(schema));
+        let mut app = prompt_app_with_cursor(prompt, prompt.chars().count(), Focus(0));
+        app.set_catalog(crate::tool_catalog::ToolCatalog::from_tools(&[tool]));
+        app
+    }
+
+    fn prompt_input_row(app: &App) -> (String, u16, Buffer) {
+        let buffer = render(app, 120, 30);
+        let [prompt, _, _] = default_areas(120, 30);
+        let y = prompt.y + 1;
+        (row_text(&buffer, y), y, buffer)
+    }
+
+    #[test]
+    fn required_param_hint_renders_dim_in_angle_brackets() {
+        let (row, y, buffer) = prompt_input_row(&hinted_app("/query "));
+        assert!(row.contains("<keyword>"), "{row}");
+        let x = row.chars().position(|c| c == '<').unwrap() as u16;
+        assert!(buffer[(x, y)].modifier.contains(Modifier::DIM));
+    }
+
+    #[test]
+    fn optional_param_hint_renders_in_square_brackets() {
+        let (row, _, _) = prompt_input_row(&hinted_app("/query foo "));
+        assert!(row.contains("[min_score]"), "{row}");
+        assert!(!row.contains('<'), "{row}");
+    }
+
+    #[test]
+    fn param_hint_absent_without_trailing_space_or_params() {
+        let (row, _, _) = prompt_input_row(&hinted_app("/query"));
+        assert!(!row.contains('<') && !row.contains('['), "{row}");
+        let (row, _, _) = prompt_input_row(&hinted_app("/query foo 50 "));
+        assert!(!row.contains('<') && !row.contains('['), "{row}");
     }
 
     fn prompt_app_with_cursor(prompt: &str, cursor: usize, focus: Focus) -> App {

@@ -364,8 +364,6 @@ impl App {
     }
 
     /// The next parameter of the typed command, shown only after a trailing space.
-    // Run 3 (ui.rs) is the first caller; the bin build warns dead_code until then.
-    #[allow(dead_code)]
     pub fn param_hint(&self) -> Option<&ParamHint> {
         if !self.prompt.ends_with(char::is_whitespace) {
             return None;
@@ -417,7 +415,10 @@ impl App {
     fn accept_suggestion(&mut self) {
         if let Some(list) = self.suggestions.take() {
             if let Some(m) = list.matches.get(list.selected) {
-                self.prompt = format!("/{}", self.candidates[m.index]);
+                let word = &self.candidates[m.index];
+                let takes_args =
+                    tool_for_word(word).is_some_and(|tool| !self.catalog.params(tool).is_empty());
+                self.prompt = format!("/{word}{}", if takes_args { " " } else { "" });
                 self.cursor = self.prompt_len();
             }
         }
@@ -1418,6 +1419,48 @@ mod tests {
         app.handle_key(press(KeyCode::Backspace));
         assert_eq!(app.prompt, "/quer");
         assert!(app.suggestions.is_some());
+    }
+
+    #[test]
+    fn tab_without_catalog_params_keeps_prompt_unchanged() {
+        let mut app = App::default();
+        type_line(&mut app, "/que");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/query");
+        assert_eq!(app.cursor, 6);
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn tab_on_command_with_params_appends_space_and_hints() {
+        let mut app = App::default();
+        app.set_catalog(query_catalog());
+        type_line(&mut app, "/qu");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/query ");
+        assert_eq!(app.cursor, 7);
+        assert_eq!(hint_name(&app), Some("keyword"));
+    }
+
+    #[test]
+    fn tab_on_command_without_params_adds_no_space() {
+        let mut app = App::default();
+        app.set_catalog(query_catalog());
+        type_line(&mut app, "/sta");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/stats");
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn tab_hint_disappears_once_argument_is_typed() {
+        let mut app = App::default();
+        app.set_catalog(query_catalog());
+        type_line(&mut app, "/qu");
+        app.handle_key(press(KeyCode::Tab));
+        type_line(&mut app, "foo");
+        assert_eq!(app.prompt, "/query foo");
+        assert_eq!(hint_name(&app), None);
     }
 
     #[test]
