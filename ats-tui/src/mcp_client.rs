@@ -2,7 +2,6 @@ use std::ffi::OsStr;
 use std::process::Stdio;
 use std::time::Duration;
 
-#[cfg(test)]
 use rmcp::model::Tool;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{ClientInitializeError, RunningService, ServiceError};
@@ -95,7 +94,6 @@ impl McpClient {
         self
     }
 
-    #[cfg(test)]
     pub async fn list_tools(&self) -> Result<Vec<Tool>> {
         Ok(self.service.list_all_tools().await?)
     }

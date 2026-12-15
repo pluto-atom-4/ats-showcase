@@ -5,7 +5,6 @@ mod matcher;
 mod mcp_client;
 mod mcp_envelope;
 mod suggest;
-#[allow(dead_code)] // no caller until Run 2 wires the catalog into App (#1372)
 mod tool_catalog;
 mod ui;
 
@@ -28,6 +27,7 @@ use tokio::process::Command as ProcessCommand;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinSet;
+use tool_catalog::ToolCatalog;
 
 const DEFAULT_MCP_CMD: &str = "uv run python mcp-server";
 const DEFAULT_CONFIG_FILE: &str = "ats-tui.toml";
@@ -229,7 +229,17 @@ fn start_server(runtime: &Runtime, app: &mut App, log_level: &str) -> Option<Mcp
         return None;
     };
     match runtime.block_on(McpClient::from_command(command, log_level)) {
-        Ok(client) => Some(client),
+        Ok(client) => {
+            let catalog = match runtime.block_on(client.list_tools()) {
+                Ok(tools) => ToolCatalog::from_tools(&tools),
+                Err(e) => {
+                    log::warn!("tool catalog unavailable, Space hints disabled: {e}");
+                    ToolCatalog::default()
+                }
+            };
+            app.set_catalog(catalog);
+            Some(client)
+        }
         Err(e) => {
             app.response.push(format!("error: {e}"));
             None
