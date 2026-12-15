@@ -9,9 +9,19 @@ pub struct ParamHint {
     pub required: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagHint {
+    pub flag: String,
+    pub kind: String,
+    pub required: bool,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct ToolCatalog {
     params: HashMap<String, Vec<ParamHint>>,
+    flags: HashMap<String, Vec<FlagHint>>,
+    // Same flags as `flags`, shaped as ParamHint so `App::param_hint` can return a borrow.
+    flag_params: HashMap<String, Vec<ParamHint>>,
 }
 
 impl ToolCatalog {
@@ -20,12 +30,71 @@ impl ToolCatalog {
             .iter()
             .map(|tool| (tool.name.to_string(), param_hints(&tool.input_schema)))
             .collect();
-        Self { params }
+        let flags: HashMap<String, Vec<FlagHint>> = tools
+            .iter()
+            .map(|tool| (tool.name.to_string(), flag_hints(tool)))
+            .collect();
+        let flag_params = flags
+            .iter()
+            .map(|(tool, hints)| {
+                let shaped = hints
+                    .iter()
+                    .map(|hint| ParamHint {
+                        name: hint.flag.clone(),
+                        required: hint.required,
+                    })
+                    .collect();
+                (tool.clone(), shaped)
+            })
+            .collect();
+        Self {
+            params,
+            flags,
+            flag_params,
+        }
     }
 
     pub fn params(&self, tool: &str) -> &[ParamHint] {
         self.params.get(tool).map_or(&[], Vec::as_slice)
     }
+
+    pub fn flags(&self, tool: &str) -> &[FlagHint] {
+        self.flags.get(tool).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn flag_params(&self, tool: &str) -> &[ParamHint] {
+        self.flag_params.get(tool).map_or(&[], Vec::as_slice)
+    }
+}
+
+const ALLOWED_FLAGS_META: &str = "ats/allowedFlags";
+
+fn flag_hints(tool: &Tool) -> Vec<FlagHint> {
+    let Some(entries) = tool
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.get(ALLOWED_FLAGS_META))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(|entry| {
+            Some(FlagHint {
+                flag: entry.get("flag")?.as_str()?.to_owned(),
+                kind: entry
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("str")
+                    .to_owned(),
+                required: entry
+                    .get("required")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            })
+        })
+        .collect()
 }
 
 fn param_hints(schema: &serde_json::Map<String, Value>) -> Vec<ParamHint> {
@@ -125,8 +194,109 @@ mod tests {
         assert!(catalog.params("stats").is_empty());
     }
 
+    fn flagged_tool(meta: Value) -> Tool {
+        let mut tool = tool(
+            "crawl_list",
+            json!({"type": "object", "properties": {"keyword": {"type": "string"}}}),
+        );
+        let Value::Object(map) = meta else {
+            panic!("meta must be an object");
+        };
+        tool.meta = Some(rmcp::model::MetaObject(map));
+        tool
+    }
+
+    fn flag_names(hints: &[FlagHint]) -> Vec<&str> {
+        hints.iter().map(|h| h.flag.as_str()).collect()
+    }
+
+    #[test]
+    fn flags_parsed_in_server_order_with_defaults() {
+        let catalog = ToolCatalog::from_tools(&[flagged_tool(json!({
+            "ats/allowedFlags": [
+                {"flag": "--company", "kind": "str", "required": false},
+                {"flag": "--headless", "kind": "bool", "required": false},
+                {"flag": "--timeout-ms"}
+            ]
+        }))]);
+        assert_eq!(
+            catalog.flags("crawl_list"),
+            [
+                FlagHint {
+                    flag: "--company".into(),
+                    kind: "str".into(),
+                    required: false,
+                },
+                FlagHint {
+                    flag: "--headless".into(),
+                    kind: "bool".into(),
+                    required: false,
+                },
+                FlagHint {
+                    flag: "--timeout-ms".into(),
+                    kind: "str".into(),
+                    required: false,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn flags_missing_meta_is_empty() {
+        let catalog = ToolCatalog::from_tools(&[tool(
+            "crawl_list",
+            json!({"type": "object", "properties": {}}),
+        )]);
+        assert!(catalog.flags("crawl_list").is_empty());
+        assert!(catalog.flag_params("crawl_list").is_empty());
+    }
+
+    #[test]
+    fn flags_unknown_tool_is_empty() {
+        let catalog = ToolCatalog::from_tools(&[flagged_tool(json!({
+            "ats/allowedFlags": [{"flag": "--company", "kind": "str", "required": false}]
+        }))]);
+        assert!(catalog.flags("missing").is_empty());
+    }
+
+    #[test]
+    fn flags_malformed_entries_are_skipped() {
+        let catalog = ToolCatalog::from_tools(&[flagged_tool(json!({
+            "ats/allowedFlags": [
+                "--bare",
+                {"kind": "str"},
+                {"flag": 7, "kind": "str"},
+                {"flag": "--company", "kind": "str", "required": false}
+            ]
+        }))]);
+        assert_eq!(flag_names(catalog.flags("crawl_list")), ["--company"]);
+    }
+
+    #[test]
+    fn flags_non_array_value_is_empty() {
+        let catalog = ToolCatalog::from_tools(&[flagged_tool(json!({
+            "ats/allowedFlags": {"flag": "--company"}
+        }))]);
+        assert!(catalog.flags("crawl_list").is_empty());
+    }
+
+    #[test]
+    fn params_unchanged_when_flag_meta_present() {
+        let catalog = ToolCatalog::from_tools(&[flagged_tool(json!({
+            "ats/allowedFlags": [{"flag": "--company", "kind": "str", "required": false}]
+        }))]);
+        assert_eq!(
+            catalog.params("crawl_list"),
+            [ParamHint {
+                name: "keyword".into(),
+                required: false,
+            }]
+        );
+    }
+
     #[test]
     fn tool_catalog_default_is_empty() {
         assert!(ToolCatalog::default().params("query_jobs").is_empty());
+        assert!(ToolCatalog::default().flags("query_jobs").is_empty());
     }
 }
