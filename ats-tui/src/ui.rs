@@ -195,7 +195,19 @@ pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> 
 
 // The input line comes first so list rows that overflow the pane are clipped, never the input.
 fn prompt_body(app: &App) -> Paragraph<'_> {
-    let mut lines = vec![input_line(app)];
+    let mut input = input_line(app);
+    if let Some(hint) = app.param_hint() {
+        let (open, close) = if hint.required {
+            ("<", ">")
+        } else {
+            ("[", "]")
+        };
+        input.spans.push(Span::styled(
+            format!("{open}{}{close}", hint.name),
+            Style::new().add_modifier(Modifier::DIM),
+        ));
+    }
+    let mut lines = vec![input];
     if let Some(list) = &app.suggestions {
         lines.extend(list.matches.iter().enumerate().map(|(row, m)| {
             suggestion_line(

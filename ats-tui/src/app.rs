@@ -364,8 +364,6 @@ impl App {
     }
 
     /// The next parameter of the typed command, shown only after a trailing space.
-    // Run 3 (ui.rs) is the first caller; the bin build warns dead_code until then.
-    #[allow(dead_code)]
     pub fn param_hint(&self) -> Option<&ParamHint> {
         if !self.prompt.ends_with(char::is_whitespace) {
             return None;
@@ -417,7 +415,10 @@ impl App {
     fn accept_suggestion(&mut self) {
         if let Some(list) = self.suggestions.take() {
             if let Some(m) = list.matches.get(list.selected) {
-                self.prompt = format!("/{}", self.candidates[m.index]);
+                let word = &self.candidates[m.index];
+                let takes_args =
+                    tool_for_word(word).is_some_and(|tool| !self.catalog.params(tool).is_empty());
+                self.prompt = format!("/{word}{}", if takes_args { " " } else { "" });
                 self.cursor = self.prompt_len();
             }
         }
