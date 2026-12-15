@@ -129,5 +129,46 @@ def test_allowed_flags_not_in_crawl_details_input_schema() -> None:
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
     schema = tools["crawl_details"].input_schema
 
-    assert set(schema["properties"]) == {"input", "max_jobs", "log_level"}
+    assert set(schema["properties"]) == {"input", "max_jobs", "log_level", "output_dir", "config_dir"}
     assert "ats/allowedFlags" not in schema
+
+
+PARAM_FOR_FLAG = {
+    "--company": "company",
+    "--headless": "headless",
+    "--no-headless": "headless",
+    "--timeout-ms": "timeout_ms",
+    "--output-dir": "output_dir",
+    "--config-dir": "config_dir",
+    "--input": "input",
+    "--input-path": "input_path",
+    "--max-jobs": "max_jobs",
+}
+SERVER_COMPUTED_FLAGS = {"--output", "--output-json"}
+DIR_PARAMS_NOT_FORWARDED = {"crawl_details": {"output_dir"}, "batch_processor": {"output_dir"}}
+
+
+def test_schema_params_agree_with_allowed_flags() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    tables = {
+        "crawl_list": ALLOWED_CRAWL_LIST,
+        "crawl_details": ALLOWED_DETAILS,
+        "batch_processor": ALLOWED_BATCH,
+    }
+
+    for name, table in tables.items():
+        schema_params = set(tools[name].input_schema["properties"]) - {"log_level"}
+        flag_params = {PARAM_FOR_FLAG[f] for f in table if f not in SERVER_COMPUTED_FLAGS}
+        assert schema_params == flag_params | DIR_PARAMS_NOT_FORWARDED.get(name, set()), name
+
+
+def test_config_dir_kind_is_config_dir_on_all_tools() -> None:
+    assert ALLOWED_CRAWL_LIST["--config-dir"] == "config_dir"
+    assert ALLOWED_DETAILS["--config-dir"] == "config_dir"
+    assert ALLOWED_BATCH["--config-dir"] == "config_dir"
+
+
+def test_output_flag_kinds_match_tables() -> None:
+    assert ALLOWED_DETAILS["--output"] == "output_path"
+    assert ALLOWED_BATCH["--output-json"] == "output_path"
+    assert ALLOWED_CRAWL_LIST["--output-dir"] == "output_dir"
