@@ -5,6 +5,8 @@ mod matcher;
 mod mcp_client;
 mod mcp_envelope;
 mod suggest;
+#[allow(dead_code)] // no caller until Run 2 wires the catalog into App (#1372)
+mod tool_catalog;
 mod ui;
 
 use std::env;
