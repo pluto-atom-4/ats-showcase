@@ -10,9 +10,9 @@ DB_PATH_ENV = "ATS_DB_PATH"
 DEFAULT_DB_PATH = "data/ats_playground.db"
 
 mcp = MCPServer("ats-showcase")
-mcp.tool()(tools.crawl_list)
-mcp.tool()(tools.crawl_details)
-mcp.tool()(tools.batch_processor)
+mcp.tool(meta=tools.flags_meta("crawl_list"))(tools.crawl_list)
+mcp.tool(meta=tools.flags_meta("crawl_details"))(tools.crawl_details)
+mcp.tool(meta=tools.flags_meta("batch_processor"))(tools.batch_processor)
 
 
 def _db_path() -> str:
