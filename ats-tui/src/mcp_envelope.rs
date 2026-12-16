@@ -61,6 +61,13 @@ pub fn parse_envelope(text: &str) -> Result<Envelope, String> {
     serde_json::from_value(value).map_err(|e| format!("invalid envelope: {e}"))
 }
 
+fn null_as_empty<'de, D>(deserializer: D) -> Result<Vec<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<Vec<Value>>::deserialize(deserializer).map(Option::unwrap_or_default)
+}
+
 // Not called from the UI until #1407 wires job status into the TUI.
 #[allow(dead_code)]
 #[derive(Debug, Deserialize)]
@@ -70,7 +77,7 @@ pub struct JobResult {
     pub status: Option<String>,
     #[serde(default)]
     pub counts: Option<JobCounts>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub failed: Vec<Value>,
 }
 
@@ -261,6 +268,18 @@ mod tests {
         assert_eq!(job.failed.len(), 2);
         assert_eq!(job.failed[0]["error"], "403");
         assert_eq!(job.failed[1], serde_json::json!("raw-entry"));
+    }
+
+    #[test]
+    fn job_failed_null_is_empty_list() {
+        let text = r#"{
+            "schema_version": 1,
+            "ok": true,
+            "result": {"job_id": "job-5", "status": "done", "failed": null}
+        }"#;
+        let job = job_from_envelope(text).expect("job result present");
+        assert_eq!(job.job_id, "job-5");
+        assert!(job.failed.is_empty());
     }
 
     #[test]
