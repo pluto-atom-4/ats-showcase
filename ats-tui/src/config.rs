@@ -1259,8 +1259,6 @@ mod tests {
         assert_eq!(message.lines().last(), Some(SHAPE_MSG), "{message}");
     }
 
-    const BORDERS_MSG: &str = "borders must be \"lines\" or \"contrast\"";
-
     fn borders_body(value: &str) -> String {
         format!("[layout]\nborders = {value}\n")
     }
