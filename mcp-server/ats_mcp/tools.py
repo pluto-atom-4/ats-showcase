@@ -2,9 +2,10 @@ import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from ats_mcp.envelope import Envelope, ErrorInfo, LogRecord, Meta, Result
+from ats_mcp.jobs import JobLimitError, JobRegistry, JobState, Recorder, Work
 from ats_mcp.wrapper import (
     DEFAULT_WORK_ROOT,
     REPO_ROOT,
@@ -21,6 +22,9 @@ CONFIG_DIR = REPO_ROOT / "config"
 DETAILS_MODULE = "src.poc.tweak.crawl_details"
 BATCH_MODULE = "src.poc.tweak.batch_processor"
 LIST_MODULE = "src.poc.tweak.crawl_list"
+
+_REGISTRY = JobRegistry()
+_JOB_OUT_DIRS: dict[str, str] = {}
 
 ALLOWED_DETAILS: dict[str, FlagKind] = {
     "--input": "input_path",
@@ -245,57 +249,94 @@ async def _crawl_one(
     return _summarize(env, _list_counts)
 
 
-def _aggregate_crawl(out_dir: str, runs: list[tuple[str, Envelope]]) -> Envelope:
+class _CrawlTally(NamedTuple):
+    counts: dict[str, int]
+    files: list[str]
+    failed: list[dict[str, Any]]
+
+
+def _tally_crawl(out_dir: str, total: int, runs: list[tuple[str, Envelope]]) -> _CrawlTally:
+    failed = [
+        {"company": key, "code": env.error.code, "message": env.error.message, "exit_code": env.meta.exit_code}
+        for key, env in runs
+        if env.error is not None
+    ]
+    jobs = sum(env.result.counts.get("jobs", 0) for _, env in runs if env.result is not None)
+    files = [str(Path(out_dir) / f"{key}_jobs.json") for key, env in runs if env.error is None]
+    files = [path for path in files if Path(path).exists()]
+    counts = {"companies": total, "done": len(runs), "jobs": jobs, "failed": len(failed)}
+    return _CrawlTally(counts, files, failed)
+
+
+def _failure_detail(failed: list[dict[str, Any]]) -> str:
+    return ", ".join(
+        f"{f['company']}: exit {f['exit_code']}" if f["exit_code"] else f"{f['company']}: {f['code']}" for f in failed
+    )
+
+
+def _job_envelope(tool: str, job_id: str, job: JobState, out_dir: str) -> Envelope:
+    runs: list[tuple[str, Envelope]] = list(job.results)
+    tally = _tally_crawl(out_dir, job.total, runs)
     log = [record for _, env in runs for record in env.log]
     duration = sum(env.meta.duration_ms for _, env in runs)
-    failed: list[tuple[str, ErrorInfo, int | None]] = []
-    for key, env in runs:
-        if env.error is not None:
-            failed.append((key, env.error, env.meta.exit_code))
-    detail = ", ".join(
-        f"{key}: exit {exit_code}" if exit_code else f"{key}: {error.code}" for key, error, exit_code in failed
-    )
-    if failed and len(failed) == len(runs):
-        _, first_error, first_exit = failed[0]
-        message = f"{len(failed)} of {len(runs)} companies failed: {detail}"
-        return Envelope(
-            tool="crawl_list",
-            ok=False,
-            result=None,
-            error=ErrorInfo(code=first_error.code, message=message),
-            log=log,
-            meta=Meta(duration_ms=duration, exit_code=first_exit),
-        )
-    if failed:
-        log.append(
-            LogRecord(
-                ts=datetime.now(UTC),
-                level="warn",
-                target="mcp::server",
-                message=f"{len(failed)} of {len(runs)} companies failed: {detail}",
+    seen = f"{len(runs)} of {job.total} companies"
+    if job.status == "done":
+        summary = f"crawl_list: companies={job.total}, jobs={tally.counts['jobs']}"
+        if tally.failed:
+            log.append(
+                LogRecord(
+                    ts=datetime.now(UTC),
+                    level="warn",
+                    target="mcp::server",
+                    message=f"{len(tally.failed)} of {job.total} companies failed: {_failure_detail(tally.failed)}",
+                )
             )
-        )
-    succeeded = [key for key, env in runs if env.error is None]
-    jobs = sum(env.result.counts.get("jobs", 0) for _, env in runs if env.result is not None)
-    files = [str(Path(out_dir) / f"{key}_jobs.json") for key in succeeded]
-    files = [path for path in files if Path(path).exists()]
-    counts = {"companies": len(runs), "jobs": jobs, "failed": len(failed)}
+    elif job.status == "running":
+        summary = f"crawl_list: running, done={len(runs)} of {job.total}"
+    elif job.status == "cancelled":
+        summary = f"crawl_list: cancelled after {seen}"
+    else:
+        summary = f"crawl_list: failed after {seen}: {job.reason or 'unknown error'}"
     result = Result.model_validate(
         {
-            "summary": f"crawl_list: companies={len(runs)}, jobs={jobs}",
-            "counts": counts,
+            "summary": summary,
+            "counts": tally.counts,
             "output_path": out_dir,
-            "files": files,
+            "files": tally.files,
+            "job_id": job_id,
+            "status": job.status,
+            "failed": tally.failed,
         }
     )
     return Envelope(
-        tool="crawl_list",
+        tool=tool,
         ok=True,
         result=result,
         error=None,
         log=log,
         meta=Meta(duration_ms=duration, exit_code=0),
     )
+
+
+def _crawl_all_work(
+    keys: list[str], out_dir: str, cfg_dir: Path, *, headless: bool, timeout_ms: int, log_level: str
+) -> Work:
+    async def work(record: Recorder) -> None:
+        for key in keys:
+            env = await _crawl_one(key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+            record((key, env))
+
+    return work
+
+
+def _running_crawl_all() -> str | None:
+    for job_id in list(_JOB_OUT_DIRS):
+        job = _REGISTRY.get(job_id)
+        if job is None:
+            del _JOB_OUT_DIRS[job_id]
+        elif job.status == "running":
+            return job_id
+    return None
 
 
 async def crawl_list(
@@ -306,7 +347,7 @@ async def crawl_list(
     output_dir: str | None = None,
     config_dir: str | None = None,
 ) -> Envelope:
-    """Crawl one company, or all enabled companies sequentially when company is omitted (may exceed client timeout)."""
+    """Crawl one company, or start a job over all enabled companies (poll crawl_list_status with the job_id)."""
     try:
         out_dir = str(WORK_ROOT) if output_dir is None else str(resolve_work_dir(output_dir, WORK_ROOT))
         cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
@@ -324,8 +365,43 @@ async def crawl_list(
     keys = [str(key) for key, cfg in merged.items() if isinstance(cfg, dict) and cfg.get("enabled", True)]
     if not keys:
         return _bad_arguments("crawl_list", "no enabled companies in config")
-    runs: list[tuple[str, Envelope]] = []
-    for key in keys:
-        env = await _crawl_one(key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
-        runs.append((key, env))
-    return _aggregate_crawl(out_dir, runs)
+    running = _running_crawl_all()
+    if running is not None:
+        return _bad_arguments("crawl_list", f"crawl already running (job {running})")
+    work = _crawl_all_work(keys, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+    try:
+        job_id = _REGISTRY.start(len(keys), work)
+    except JobLimitError as exc:
+        return _bad_arguments("crawl_list", str(exc))
+    _JOB_OUT_DIRS[job_id] = out_dir
+    counts = {"companies": len(keys), "done": 0, "jobs": 0, "failed": 0}
+    result = Result.model_validate(
+        {
+            "summary": f"crawl_list: started job {job_id}",
+            "counts": counts,
+            "job_id": job_id,
+            "status": "running",
+        }
+    )
+    return Envelope(
+        tool="crawl_list", ok=True, result=result, error=None, log=[], meta=Meta(duration_ms=0, exit_code=0)
+    )
+
+
+async def crawl_list_status(job_id: str) -> Envelope:
+    """Report a crawl_list job: partial progress while running, the full aggregate once it has finished."""
+    out_dir = _JOB_OUT_DIRS.get(job_id)
+    job = _REGISTRY.get(job_id)
+    if out_dir is None or job is None:
+        return _bad_arguments("crawl_list_status", f"unknown job_id: {job_id}")
+    return _job_envelope("crawl_list_status", job_id, job, out_dir)
+
+
+async def crawl_list_cancel(job_id: str) -> Envelope:
+    """Cancel a running crawl_list job; a finished job is left as it is and its status returned."""
+    out_dir = _JOB_OUT_DIRS.get(job_id)
+    job = _REGISTRY.get(job_id)
+    if out_dir is None or job is None:
+        return _bad_arguments("crawl_list_cancel", f"unknown job_id: {job_id}")
+    _REGISTRY.cancel(job_id)
+    return _job_envelope("crawl_list_cancel", job_id, job, out_dir)
