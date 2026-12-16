@@ -222,9 +222,6 @@ PARAM_FOR_FLAG = {
     "--input": "input",
     "--input-path": "input_path",
     "--max-jobs": "max_jobs",
-    "--min-sections-for-real-jd": "min_sections_for_real_jd",
-    "--min-description-chars": "min_description_chars",
-    "--fallback-min-section-confidence": "fallback_min_section_confidence",
 }
 SERVER_COMPUTED_FLAGS = {"--output", "--output-json"}
 DIR_PARAMS_NOT_FORWARDED = {"crawl_details": {"output_dir"}, "batch_processor": {"output_dir"}}
