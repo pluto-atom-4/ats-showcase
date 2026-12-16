@@ -244,29 +244,26 @@ async def _crawl_one(
     return _summarize(env, _list_counts)
 
 
-def _failure_reason(env: Envelope) -> str:
-    if env.error is None:
-        return "internal"
-    return f"exit {env.meta.exit_code}" if env.meta.exit_code else env.error.code
-
-
 def _aggregate_crawl(out_dir: str, runs: list[tuple[str, Envelope]]) -> Envelope:
     log = [record for _, env in runs for record in env.log]
     duration = sum(env.meta.duration_ms for _, env in runs)
-    failed = [(key, env) for key, env in runs if not env.ok]
+    failed: list[tuple[str, ErrorInfo, int | None]] = []
+    for key, env in runs:
+        if env.error is not None:
+            failed.append((key, env.error, env.meta.exit_code))
     if failed:
-        first = failed[0][1]
-        detail = ", ".join(f"{key}: {_failure_reason(env)}" for key, env in failed)
-        code = first.error.code if first.error is not None else "internal"
+        _, first_error, first_exit = failed[0]
+        detail = ", ".join(
+            f"{key}: exit {exit_code}" if exit_code else f"{key}: {error.code}" for key, error, exit_code in failed
+        )
         message = f"{len(failed)} of {len(runs)} companies failed: {detail}"
-        error = ErrorInfo(code=code, message=message)
         return Envelope(
             tool="crawl_list",
             ok=False,
             result=None,
-            error=error,
+            error=ErrorInfo(code=first_error.code, message=message),
             log=log,
-            meta=Meta(duration_ms=duration, exit_code=first.meta.exit_code),
+            meta=Meta(duration_ms=duration, exit_code=first_exit),
         )
     jobs = sum(env.result.counts.get("jobs", 0) for _, env in runs if env.result is not None)
     files = [str(Path(out_dir) / f"{key}_jobs.json") for key, _ in runs]
