@@ -573,7 +573,6 @@ MIT — Use freely in commercial or personal projects. See [LICENSE](LICENSE) fo
 - 📖 **Full Documentation**: [Home](https://github.com/pluto-atom-4/ats-showcase/wiki)
 - 🚀 **Quick Start**: [.github/copilot-instructions.md](./.github/copilot-instructions.md)
 - 🏗️ **Architecture & Design**: [DESIGN.md](./DESIGN.md) (semantic tokens, system design, core principles)
-- 🎯 **Design Decisions**: [docs/ARCHITECTURE-DECISIONS.md](./docs/ARCHITECTURE-DECISIONS.md) (framework selection, why we chose X over Y)
 - 🐛 **Troubleshooting**: [Reference-Compatibility](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-Compatibility)
 - 📝 **All Commands**: [Reference-CLI](https://github.com/pluto-atom-4/ats-showcase/wiki/Reference-CLI)
 
