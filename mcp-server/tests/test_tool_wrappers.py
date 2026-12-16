@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp_types import CallToolResult
 
 import ats_mcp.tools as tools
 import ats_mcp.wrapper as wrapper
+from ats_mcp import server
 from ats_mcp.envelope import Envelope
 from ats_mcp.wrapper import FlagKind, Runner, run_tool
 
@@ -471,3 +473,39 @@ def test_batch_company_lookup_uses_client_config_dir(harness: Harness) -> None:
 def test_details_and_batch_allow_list_kinds_for_config_dir() -> None:
     assert tools.ALLOWED_DETAILS["--config-dir"] == "config_dir"
     assert tools.ALLOWED_BATCH["--config-dir"] == "config_dir"
+
+
+def test_crawl_list_without_company_is_bad_arguments(harness: Harness) -> None:
+    harness.install(_dir_writer([]))
+
+    env = asyncio.run(tools.crawl_list())
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert "company" in env.error.message
+    assert harness.argvs == []
+
+
+def test_crawl_list_fastmcp_call_without_company_returns_envelope(harness: Harness) -> None:
+    harness.install(_dir_writer([]))
+    config_dir = str(harness.root.parent / "repo" / "config")
+
+    result = asyncio.run(
+        server.mcp.call_tool("crawl_list", {"config_dir": config_dir, "output_dir": str(harness.root)})
+    )
+
+    assert isinstance(result, CallToolResult)
+    assert result.structured_content is not None
+    assert result.structured_content["ok"] is False
+    assert result.structured_content["error"]["code"] == "bad_arguments"
+    assert "company" in result.structured_content["error"]["message"]
+    assert harness.argvs == []
+
+
+def test_crawl_list_company_not_required_in_input_schema() -> None:
+    tools_by_name = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+
+    schema = tools_by_name["crawl_list"].input_schema
+    assert "company" in schema["properties"]
+    assert "company" not in schema.get("required", [])

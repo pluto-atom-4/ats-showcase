@@ -223,7 +223,7 @@ async def batch_processor(
 
 
 async def crawl_list(
-    company: str,
+    company: str | None = None,
     headless: bool = True,
     timeout_ms: int = 30000,
     log_level: str = "info",
@@ -236,6 +236,8 @@ async def crawl_list(
         cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
     except _Rejected as exc:
         return _bad_arguments("crawl_list", str(exc))
+    if company is None:
+        return _bad_arguments("crawl_list", "company is required; crawl-all is not supported yet")
     key = _company_key(company, cfg_dir)
     if key is None:
         return _bad_arguments("crawl_list", f"company not in config: {company}")
