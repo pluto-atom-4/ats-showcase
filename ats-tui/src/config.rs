@@ -8,24 +8,42 @@ use thiserror::Error;
 use toml::{Table, Value};
 
 #[derive(Debug, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(from = "ConfigFile")]
 pub struct Config {
     pub test_section: TestSection,
     pub layout: Option<LayoutSection>,
+    pub borders: Borders,
     pub suggest: SuggestConfig,
     pub keys: KeysConfig,
     pub log: LogConfig,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ConfigFile {
+    test_section: TestSection,
+    layout: LayoutFile,
+    suggest: SuggestConfig,
+    keys: KeysConfig,
+    log: LogConfig,
+}
+
+impl From<ConfigFile> for Config {
+    fn from(file: ConfigFile) -> Self {
+        Self {
+            test_section: file.test_section,
+            layout: Some(file.layout.layout),
+            borders: file.layout.borders,
+            suggest: file.suggest,
+            keys: file.keys,
+            log: file.log,
+        }
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
-        Self {
-            test_section: TestSection::default(),
-            layout: Some(LayoutSection::builtin()),
-            suggest: SuggestConfig::default(),
-            keys: KeysConfig::default(),
-            log: LogConfig::default(),
-        }
+        ConfigFile::default().into()
     }
 }
 
@@ -320,10 +338,39 @@ pub enum Direction {
     Vertical,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Borders {
+    #[default]
+    Lines,
+    Contrast,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutSection {
     pub direction: Option<Direction>,
     pub panes: Vec<Cell>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct LayoutFile {
+    layout: LayoutSection,
+    borders: Borders,
+}
+
+impl Default for LayoutFile {
+    fn default() -> Self {
+        Self {
+            layout: LayoutSection::builtin(),
+            borders: Borders::default(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for LayoutFile {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        parse_layout(&raw).map_err(<D::Error as de::Error>::custom)
+    }
 }
 
 /// One slot of a group: a pane or a pair, sized as a percentage of its parent.
@@ -344,6 +391,7 @@ const SHAPE_MSG: &str =
     "layout panes must be 3 entries in a row, 2 entries `response` then `prompt`, \
     or 2 entries: one pane and one pair";
 const DIRECTION_MSG: &str = "direction must be \"horizontal\" or \"vertical\"";
+const BORDERS_MSG: &str = "borders must be \"lines\" or \"contrast\"";
 
 impl LayoutSection {
     pub fn builtin() -> Self {
@@ -367,20 +415,20 @@ impl LayoutSection {
     }
 }
 
-impl<'de> Deserialize<'de> for LayoutSection {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = Value::deserialize(deserializer)?;
-        parse_layout(&raw).map_err(<D::Error as de::Error>::custom)
-    }
-}
-
-/// Validates in fixed order (shape, unknown keys, names, sizes, sums, direction); first error wins.
-fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
+/// Validates in fixed order (shape, unknown keys, names, sizes, sums, direction, borders); first error wins.
+fn parse_layout(raw: &Value) -> Result<LayoutFile, String> {
     let table = raw.as_table().ok_or("layout must be a table")?;
-    let entries = table
-        .get("panes")
-        .and_then(Value::as_array)
-        .ok_or(SHAPE_MSG)?;
+    let Some(panes) = table.get("panes") else {
+        reject_unknown_keys(table, &LAYOUT_KEYS, "layout")?;
+        if table.contains_key("direction") {
+            return Err(SHAPE_MSG.to_owned());
+        }
+        return Ok(LayoutFile {
+            layout: LayoutSection::builtin(),
+            borders: parse_borders(table)?,
+        });
+    };
+    let entries = panes.as_array().ok_or(SHAPE_MSG)?;
     let nodes = shape(entries)?;
     reject_unknown_layout_keys(table, &nodes)?;
     let mut seen: Vec<&'static str> = Vec::new();
@@ -406,10 +454,13 @@ fn parse_layout(raw: &Value) -> Result<LayoutSection, String> {
         }
     }
     let direction = parse_direction(table, &panes)?;
-    Ok(LayoutSection { direction, panes })
+    Ok(LayoutFile {
+        layout: LayoutSection { direction, panes },
+        borders: parse_borders(table)?,
+    })
 }
 
-const LAYOUT_KEYS: [&str; 2] = ["panes", "direction"];
+const LAYOUT_KEYS: [&str; 3] = ["panes", "direction", "borders"];
 const PANE_KEYS: [&str; 2] = ["name", "size"];
 const PAIR_KEYS: [&str; 2] = ["size", "panes"];
 
@@ -543,6 +594,14 @@ fn size_of(table: &Table, label: &str) -> Result<u16, String> {
         .and_then(|n| u16::try_from(n).ok())
         .filter(|size| (1..=100).contains(size))
         .ok_or_else(|| format!("size of {label} must be a whole number from 1 to 100"))
+}
+
+fn parse_borders(table: &Table) -> Result<Borders, String> {
+    match table.get("borders").map(Value::as_str) {
+        None | Some(Some("lines")) => Ok(Borders::Lines),
+        Some(Some("contrast")) => Ok(Borders::Contrast),
+        Some(_) => Err(BORDERS_MSG.to_owned()),
+    }
 }
 
 fn sum_of(cells: &[Cell]) -> u32 {
@@ -837,6 +896,7 @@ mod tests {
             Config {
                 test_section: TestSection { value: None },
                 layout: Some(LayoutSection::builtin()),
+                borders: Borders::Lines,
                 suggest: SuggestConfig {
                     matcher: "nucleo".to_string(),
                 },
@@ -1197,6 +1257,64 @@ mod tests {
         assert_eq!(config.into_layout(), LayoutSection::builtin());
         let message = message.expect("one message for empty panes");
         assert_eq!(message.lines().last(), Some(SHAPE_MSG), "{message}");
+    }
+
+    fn borders_body(value: &str) -> String {
+        format!("[layout]\nborders = {value}\n")
+    }
+
+    #[test]
+    fn borders_lines_parses() {
+        let config: Config = toml::from_str(&borders_body("\"lines\"")).unwrap();
+        assert_eq!(config.borders, Borders::Lines);
+    }
+
+    #[test]
+    fn borders_contrast_parses() {
+        let config: Config = toml::from_str(&borders_body("\"contrast\"")).unwrap();
+        assert_eq!(config.borders, Borders::Contrast);
+    }
+
+    #[test]
+    fn borders_absent_defaults_to_lines() {
+        let config: Config = toml::from_str(&section(Some("horizontal"), FLAT_PANES)).unwrap();
+        assert_eq!(config.borders, Borders::Lines);
+        assert_eq!(Config::default().borders, Borders::Lines);
+    }
+
+    #[test]
+    fn borders_rejects_unknown_value() {
+        let err = toml::from_str::<Config>(&borders_body("\"dots\"")).unwrap_err();
+        assert!(err.to_string().contains(BORDERS_MSG), "{err}");
+    }
+
+    #[test]
+    fn borders_rejects_non_string_values() {
+        for value in ["1", "true", "[\"lines\"]"] {
+            let err = toml::from_str::<Config>(&borders_body(value)).unwrap_err();
+            assert!(err.to_string().contains(BORDERS_MSG), "{value}: {err}");
+        }
+    }
+
+    #[test]
+    fn borders_only_layout_table_falls_back_to_builtin() {
+        let config: Config = toml::from_str(&borders_body("\"contrast\"")).unwrap();
+        assert_eq!(config.borders, Borders::Contrast);
+        assert_eq!(config.into_layout(), LayoutSection::builtin());
+    }
+
+    #[test]
+    fn borders_alongside_panes_parses() {
+        let body = format!("[layout]\nborders = \"contrast\"\npanes = [{TWO_PANE}]\n");
+        let config: Config = toml::from_str(&body).unwrap();
+        assert_eq!(config.borders, Borders::Contrast);
+        assert_eq!(config.layout.expect("layout section").panes.len(), 2);
+    }
+
+    #[test]
+    fn borders_only_table_still_rejects_unknown_key() {
+        let body = "[layout]\nborders = \"lines\"\nextra = 1\n";
+        assert_unknown_key_rejected("borders_extra", body, "layout", "extra");
     }
 
     fn keys_message(tag: &str, body: &str) -> String {
