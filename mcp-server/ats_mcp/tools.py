@@ -155,6 +155,7 @@ def _summarize(env: Envelope, count: Callable[[Entries], dict[str, int]]) -> Env
 async def crawl_details(
     input: str,
     max_jobs: int | None = None,
+    timeout_ms: int | None = None,
     log_level: str = "info",
     output_dir: str | None = None,
     config_dir: str | None = None,
@@ -169,6 +170,8 @@ async def crawl_details(
     args = {"--input": input, "--output": str(output), "--config-dir": str(cfg_dir)}
     if max_jobs is not None:
         args["--max-jobs"] = str(max_jobs)
+    if timeout_ms is not None:
+        args["--timeout-ms"] = str(timeout_ms)
     env = await run_tool(
         "crawl_details",
         DETAILS_MODULE,
@@ -183,6 +186,9 @@ async def crawl_details(
 async def batch_processor(
     input_path: str,
     company: str | None = None,
+    min_sections_for_real_jd: int | None = None,
+    min_description_chars: int | None = None,
+    fallback_min_section_confidence: str | None = None,
     log_level: str = "info",
     output_dir: str | None = None,
     config_dir: str | None = None,
@@ -199,6 +205,12 @@ async def batch_processor(
     args = {"--input-path": input_path, "--output-json": str(output), "--config-dir": str(cfg_dir)}
     if company is not None:
         args["--company"] = company
+    if min_sections_for_real_jd is not None:
+        args["--min-sections-for-real-jd"] = str(min_sections_for_real_jd)
+    if min_description_chars is not None:
+        args["--min-description-chars"] = str(min_description_chars)
+    if fallback_min_section_confidence is not None:
+        args["--fallback-min-section-confidence"] = str(fallback_min_section_confidence)
     env = await run_tool(
         "batch_processor",
         BATCH_MODULE,

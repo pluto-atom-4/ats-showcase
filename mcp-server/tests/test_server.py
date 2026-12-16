@@ -215,19 +215,13 @@ def test_allowed_flags_not_in_crawl_details_input_schema() -> None:
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
     schema = tools["crawl_details"].input_schema
 
-    assert set(schema["properties"]) == {"input", "max_jobs", "log_level", "output_dir", "config_dir"}
+    assert set(schema["properties"]) == {"input", "max_jobs", "timeout_ms", "log_level", "output_dir", "config_dir"}
     assert "ats/allowedFlags" not in schema
 
 
 # Allowlisted for the CLI but not exposed as tool parameters.
 ALLOWLIST_ONLY_FLAGS: dict[str, set[str]] = {
     "crawl_list": {"--force"},
-    "crawl_details": {"--timeout-ms"},
-    "batch_processor": {
-        "--min-sections-for-real-jd",
-        "--min-description-chars",
-        "--fallback-min-section-confidence",
-    },
 }
 PARAM_FOR_FLAG = {
     "--company": "company",
@@ -239,6 +233,9 @@ PARAM_FOR_FLAG = {
     "--input": "input",
     "--input-path": "input_path",
     "--max-jobs": "max_jobs",
+    "--min-sections-for-real-jd": "min_sections_for_real_jd",
+    "--min-description-chars": "min_description_chars",
+    "--fallback-min-section-confidence": "fallback_min_section_confidence",
 }
 SERVER_COMPUTED_FLAGS = {"--output", "--output-json"}
 DIR_PARAMS_NOT_FORWARDED = {"crawl_details": {"output_dir"}, "batch_processor": {"output_dir"}}
@@ -260,6 +257,64 @@ def test_schema_params_agree_with_allowed_flags() -> None:
             if f not in SERVER_COMPUTED_FLAGS and f not in ALLOWLIST_ONLY_FLAGS.get(name, set())
         }
         assert schema_params == flag_params | DIR_PARAMS_NOT_FORWARDED.get(name, set()), name
+
+
+class _ArgsCaptured(Exception):
+    pass
+
+
+def _capture_args(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    captured: dict[str, str] = {}
+
+    async def _stub(tool: str, module: str, args: dict[str, str], **kwargs: object) -> None:
+        captured.update(args)
+        raise _ArgsCaptured
+
+    monkeypatch.setattr(mcp_tools, "run_tool", _stub)
+    return captured
+
+
+def test_batch_forwards_threshold_flags_only_when_set(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    source = tmp_path / "details.json"
+    source.write_text("[]")
+    captured = _capture_args(monkeypatch)
+    monkeypatch.setattr(mcp_tools, "WORK_ROOT", tmp_path)
+
+    with pytest.raises(_ArgsCaptured):
+        asyncio.run(
+            mcp_tools.batch_processor(
+                str(source),
+                min_sections_for_real_jd=3,
+                min_description_chars=500,
+                fallback_min_section_confidence="0.5",
+            )
+        )
+    assert captured["--min-sections-for-real-jd"] == "3"
+    assert captured["--min-description-chars"] == "500"
+    assert captured["--fallback-min-section-confidence"] == "0.5"
+
+    captured.clear()
+    with pytest.raises(_ArgsCaptured):
+        asyncio.run(mcp_tools.batch_processor(str(source)))
+    assert "--min-sections-for-real-jd" not in captured
+    assert "--min-description-chars" not in captured
+    assert "--fallback-min-section-confidence" not in captured
+
+
+def test_crawl_details_forwards_timeout_ms_only_when_set(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    listing = tmp_path / "listing.json"
+    listing.write_text("[]")
+    captured = _capture_args(monkeypatch)
+    monkeypatch.setattr(mcp_tools, "WORK_ROOT", tmp_path)
+
+    with pytest.raises(_ArgsCaptured):
+        asyncio.run(mcp_tools.crawl_details(str(listing), timeout_ms=4321))
+    assert captured["--timeout-ms"] == "4321"
+
+    captured.clear()
+    with pytest.raises(_ArgsCaptured):
+        asyncio.run(mcp_tools.crawl_details(str(listing)))
+    assert "--timeout-ms" not in captured
 
 
 def test_config_dir_kind_is_config_dir_on_all_tools() -> None:
