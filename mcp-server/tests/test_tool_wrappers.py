@@ -475,20 +475,140 @@ def test_details_and_batch_allow_list_kinds_for_config_dir() -> None:
     assert tools.ALLOWED_BATCH["--config-dir"] == "config_dir"
 
 
-def test_crawl_list_without_company_is_bad_arguments(harness: Harness) -> None:
-    harness.install(_dir_writer([]))
+def _write_companies(harness: Harness, companies: dict[str, dict[str, Any]], name: str = "companies.json") -> Path:
+    config = harness.root.parent / "repo" / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / name).write_text(json.dumps({"companies": companies}))
+    return config
+
+
+def _company_writer(payloads: dict[str, list[dict[str, Any]] | None]) -> str:
+    text = json.dumps(payloads)
+    lines = [
+        "import sys, pathlib, json",
+        "a = sys.argv[1:]",
+        f"p = json.loads({text!r})",
+        "c = a[a.index('--company') + 1]",
+        "if p[c] is None:",
+        "    sys.exit(2)",
+        "d = pathlib.Path(a[a.index('--output-dir') + 1])",
+        "(d / f'{c}_jobs.json').write_text(json.dumps(p[c]))",
+        "print('wrote output')",
+    ]
+    return "\n".join(lines)
+
+
+def test_crawl_list_without_company_crawls_all_enabled(harness: Harness) -> None:
+    _write_companies(
+        harness,
+        {"Acme": {"name": "Acme Corp"}, "Beta": {"name": "Beta Ltd"}, "Gamma": {"enabled": False}},
+    )
+    harness.install(_company_writer({"Acme": [{"title": "a"}, {"title": "b"}], "Beta": [{"title": "c"}]}))
+
+    env = asyncio.run(tools.crawl_list())
+
+    assert env.ok is True
+    assert env.error is None
+    assert env.result is not None
+    assert env.result.summary == "crawl_list: companies=2, jobs=3"
+    assert env.result.counts == {"companies": 2, "jobs": 3, "failed": 0}
+    assert env.meta.exit_code == 0
+    assert sorted(argv[argv.index("--company") + 1] for argv in harness.argvs) == ["Acme", "Beta"]
+
+
+def test_crawl_list_all_skips_disabled_companies(harness: Harness) -> None:
+    _write_companies(harness, {"Acme": {"name": "Acme Corp"}, "Gamma": {"enabled": False}})
+    harness.install(_company_writer({"Acme": []}))
+
+    env = asyncio.run(tools.crawl_list())
+
+    assert env.ok is True
+    assert [argv[argv.index("--company") + 1] for argv in harness.argvs] == ["Acme"]
+    assert env.result is not None
+    assert env.result.counts["companies"] == 1
+
+
+def test_crawl_list_all_reports_output_dir_and_files(harness: Harness) -> None:
+    _write_companies(harness, {"Acme": {"name": "Acme Corp"}, "Beta": {"name": "Beta Ltd"}})
+    harness.install(_company_writer({"Acme": [{"title": "a"}], "Beta": []}))
+
+    env = asyncio.run(tools.crawl_list())
+
+    assert env.result is not None
+    assert env.result.output_path == str(harness.root)
+    assert env.result.model_dump()["files"] == [
+        str(harness.root / "Acme_jobs.json"),
+        str(harness.root / "Beta_jobs.json"),
+    ]
+    for argv in harness.argvs:
+        assert argv[argv.index("--output-dir") + 1] == str(harness.root)
+
+
+def test_crawl_list_all_best_effort_continues_past_failure(harness: Harness) -> None:
+    _write_companies(harness, {"Acme": {"name": "Acme Corp"}, "Beta": {"name": "Beta Ltd"}})
+    harness.install(_company_writer({"Acme": None, "Beta": [{"title": "c"}]}))
+
+    env = asyncio.run(tools.crawl_list())
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "command_failed"
+    assert env.error.message == "1 of 2 companies failed: Acme: exit 2"
+    assert env.result is None
+    assert env.meta.exit_code == 2
+    assert [argv[argv.index("--company") + 1] for argv in harness.argvs] == ["Acme", "Beta"]
+    assert (harness.root / "Beta_jobs.json").exists()
+
+
+def test_crawl_list_all_respects_alt_config_and_output_dirs(harness: Harness) -> None:
+    alt = harness.root.parent / "repo" / "alt"
+    alt.mkdir()
+    (alt / "companies.json").write_text(json.dumps({"companies": {"Beta": {"name": "Beta Ltd"}}}))
+    out = harness.root / "sub"
+    out.mkdir()
+    harness.install(_company_writer({"Beta": [{"title": "c"}]}))
+
+    env = asyncio.run(tools.crawl_list(config_dir=str(alt), output_dir=str(out)))
+
+    assert env.ok is True
+    assert env.result is not None
+    assert env.result.output_path == str(out)
+    assert json.loads((out / "Beta_jobs.json").read_text()) == [{"title": "c"}]
+    argv = harness.argvs[0]
+    assert argv[argv.index("--config-dir") + 1] == str(alt.resolve())
+    assert argv[argv.index("--output-dir") + 1] == str(out.resolve())
+
+
+def test_crawl_list_all_bad_output_dir_fails_before_any_run(harness: Harness) -> None:
+    _write_companies(harness, {"Acme": {"name": "Acme Corp"}})
+    outside = harness.root.parent / "elsewhere"
+    outside.mkdir()
+    harness.install(_company_writer({"Acme": []}))
+
+    env = asyncio.run(tools.crawl_list(output_dir=str(outside)))
+
+    assert env.ok is False
+    assert env.error is not None
+    assert env.error.code == "bad_arguments"
+    assert env.error.message.startswith("path outside work root")
+    assert harness.argvs == []
+
+
+def test_crawl_list_all_no_enabled_companies_is_bad_arguments(harness: Harness) -> None:
+    _write_companies(harness, {"Gamma": {"enabled": False}})
+    harness.install(_company_writer({}))
 
     env = asyncio.run(tools.crawl_list())
 
     assert env.ok is False
     assert env.error is not None
     assert env.error.code == "bad_arguments"
-    assert "company" in env.error.message
+    assert env.error.message == "no enabled companies in config"
     assert harness.argvs == []
 
 
 def test_crawl_list_fastmcp_call_without_company_returns_envelope(harness: Harness) -> None:
-    harness.install(_dir_writer([]))
+    harness.install(_company_writer({"Acme": []}))
     config_dir = str(harness.root.parent / "repo" / "config")
 
     result = asyncio.run(
@@ -497,10 +617,9 @@ def test_crawl_list_fastmcp_call_without_company_returns_envelope(harness: Harne
 
     assert isinstance(result, CallToolResult)
     assert result.structured_content is not None
-    assert result.structured_content["ok"] is False
-    assert result.structured_content["error"]["code"] == "bad_arguments"
-    assert "company" in result.structured_content["error"]["message"]
-    assert harness.argvs == []
+    assert result.structured_content["ok"] is True
+    assert result.structured_content["result"]["counts"] == {"companies": 1, "jobs": 0, "failed": 0}
+    assert len(harness.argvs) == 1
 
 
 def test_crawl_list_company_not_required_in_input_schema() -> None:
