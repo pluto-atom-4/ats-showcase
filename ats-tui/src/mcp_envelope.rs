@@ -61,6 +61,37 @@ pub fn parse_envelope(text: &str) -> Result<Envelope, String> {
     serde_json::from_value(value).map_err(|e| format!("invalid envelope: {e}"))
 }
 
+// Not called from the UI until #1407 wires job status into the TUI.
+#[allow(dead_code)]
+#[derive(Debug, Deserialize)]
+pub struct JobResult {
+    pub job_id: String,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub counts: Option<JobCounts>,
+    #[serde(default)]
+    pub failed: Vec<Value>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Deserialize)]
+pub struct JobCounts {
+    #[serde(default)]
+    pub companies: Option<u64>,
+    #[serde(default)]
+    pub done: Option<u64>,
+    #[serde(default)]
+    pub jobs: Option<u64>,
+    #[serde(default)]
+    pub failed: Option<u64>,
+}
+
+#[allow(dead_code)]
+pub fn parse_job_result(result: &Value) -> Option<JobResult> {
+    JobResult::deserialize(result).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +181,98 @@ mod tests {
     #[test]
     fn invalid_json_returns_err_without_panic() {
         assert!(parse_envelope("{not json").is_err());
+    }
+
+    fn job_from_envelope(text: &str) -> Option<JobResult> {
+        let value: Value = serde_json::from_str(text).expect("valid json");
+        parse_job_result(value.get("result")?)
+    }
+
+    #[test]
+    fn job_running_parses_id_and_status() {
+        let text = r#"{
+            "schema_version": 1,
+            "ok": true,
+            "result": {"job_id": "job-1", "status": "running"},
+            "log": []
+        }"#;
+        assert!(parse_envelope(text).expect("envelope parses").ok);
+        let job = job_from_envelope(text).expect("job result present");
+        assert_eq!(job.job_id, "job-1");
+        assert_eq!(job.status.as_deref(), Some("running"));
+        assert!(job.counts.is_none());
+        assert!(job.failed.is_empty());
+    }
+
+    #[test]
+    fn job_done_parses_counts_and_failed_list() {
+        let text = r#"{
+            "schema_version": 1,
+            "ok": true,
+            "result": {
+                "job_id": "job-2",
+                "status": "done",
+                "counts": {"companies": 3, "done": 2, "jobs": 10, "failed": 1},
+                "failed": [{"company": "acme", "error": "timeout"}]
+            }
+        }"#;
+        let job = job_from_envelope(text).expect("job result present");
+        assert_eq!(job.status.as_deref(), Some("done"));
+        let counts = job.counts.expect("counts present");
+        assert_eq!(counts.companies, Some(3));
+        assert_eq!(counts.done, Some(2));
+        assert_eq!(counts.jobs, Some(10));
+        assert_eq!(counts.failed, Some(1));
+        assert_eq!(job.failed.len(), 1);
+        assert_eq!(job.failed[0]["company"], "acme");
+    }
+
+    #[test]
+    fn job_cancelled_parses_status() {
+        let text = r#"{
+            "schema_version": 1,
+            "ok": true,
+            "result": {
+                "job_id": "job-3",
+                "status": "cancelled",
+                "counts": {"companies": 5, "done": 2, "jobs": 4, "failed": 0}
+            }
+        }"#;
+        let job = job_from_envelope(text).expect("job result present");
+        assert_eq!(job.status.as_deref(), Some("cancelled"));
+        assert_eq!(job.counts.expect("counts present").done, Some(2));
+        assert!(job.failed.is_empty());
+    }
+
+    #[test]
+    fn job_failed_keeps_failed_entries() {
+        let text = r#"{
+            "schema_version": 1,
+            "ok": true,
+            "result": {
+                "job_id": "job-4",
+                "status": "failed",
+                "counts": {"companies": 2, "done": 1, "jobs": 3, "failed": 1},
+                "failed": [{"company": "globex", "error": "403"}, "raw-entry"]
+            }
+        }"#;
+        let job = job_from_envelope(text).expect("job result present");
+        assert_eq!(job.status.as_deref(), Some("failed"));
+        assert_eq!(job.failed.len(), 2);
+        assert_eq!(job.failed[0]["error"], "403");
+        assert_eq!(job.failed[1], serde_json::json!("raw-entry"));
+    }
+
+    #[test]
+    fn non_job_result_returns_none() {
+        let text = r#"{
+            "schema_version": 1,
+            "ok": true,
+            "result": {"summary": "3 jobs found", "output_path": "/tmp/out.json"}
+        }"#;
+        assert!(job_from_envelope(text).is_none());
+        assert!(
+            job_from_envelope(r#"{"schema_version": 1, "ok": true, "result": null}"#).is_none()
+        );
     }
 }
