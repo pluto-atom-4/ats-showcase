@@ -222,25 +222,9 @@ async def batch_processor(
     return _summarize(env, _batch_counts)
 
 
-async def crawl_list(
-    company: str | None = None,
-    headless: bool = True,
-    timeout_ms: int = 30000,
-    log_level: str = "info",
-    output_dir: str | None = None,
-    config_dir: str | None = None,
+async def _crawl_one(
+    key: str, out_dir: str, cfg_dir: Path, *, headless: bool, timeout_ms: int, log_level: str
 ) -> Envelope:
-    """Crawl one configured company's listing page into the work root."""
-    try:
-        out_dir = str(WORK_ROOT) if output_dir is None else str(resolve_work_dir(output_dir, WORK_ROOT))
-        cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
-    except _Rejected as exc:
-        return _bad_arguments("crawl_list", str(exc))
-    if company is None:
-        return _bad_arguments("crawl_list", "company is required; crawl-all is not supported yet")
-    key = _company_key(company, cfg_dir)
-    if key is None:
-        return _bad_arguments("crawl_list", f"company not in config: {company}")
     args = {
         "--company": key,
         "--output-dir": out_dir,
@@ -258,3 +242,82 @@ async def crawl_list(
         output_name=f"{key}_jobs.json",
     )
     return _summarize(env, _list_counts)
+
+
+def _failure_reason(env: Envelope) -> str:
+    if env.error is None:
+        return "internal"
+    return f"exit {env.meta.exit_code}" if env.meta.exit_code else env.error.code
+
+
+def _aggregate_crawl(out_dir: str, runs: list[tuple[str, Envelope]]) -> Envelope:
+    log = [record for _, env in runs for record in env.log]
+    duration = sum(env.meta.duration_ms for _, env in runs)
+    failed = [(key, env) for key, env in runs if not env.ok]
+    if failed:
+        first = failed[0][1]
+        detail = ", ".join(f"{key}: {_failure_reason(env)}" for key, env in failed)
+        code = first.error.code if first.error is not None else "internal"
+        message = f"{len(failed)} of {len(runs)} companies failed: {detail}"
+        error = ErrorInfo(code=code, message=message)
+        return Envelope(
+            tool="crawl_list",
+            ok=False,
+            result=None,
+            error=error,
+            log=log,
+            meta=Meta(duration_ms=duration, exit_code=first.meta.exit_code),
+        )
+    jobs = sum(env.result.counts.get("jobs", 0) for _, env in runs if env.result is not None)
+    files = [str(Path(out_dir) / f"{key}_jobs.json") for key, _ in runs]
+    files = [path for path in files if Path(path).exists()]
+    counts = {"companies": len(runs), "jobs": jobs, "failed": 0}
+    result = Result.model_validate(
+        {
+            "summary": f"crawl_list: companies={len(runs)}, jobs={jobs}",
+            "counts": counts,
+            "output_path": out_dir,
+            "files": files,
+        }
+    )
+    return Envelope(
+        tool="crawl_list",
+        ok=True,
+        result=result,
+        error=None,
+        log=log,
+        meta=Meta(duration_ms=duration, exit_code=0),
+    )
+
+
+async def crawl_list(
+    company: str | None = None,
+    headless: bool = True,
+    timeout_ms: int = 30000,
+    log_level: str = "info",
+    output_dir: str | None = None,
+    config_dir: str | None = None,
+) -> Envelope:
+    """Crawl one company, or all enabled companies sequentially when company is omitted (may exceed client timeout)."""
+    try:
+        out_dir = str(WORK_ROOT) if output_dir is None else str(resolve_work_dir(output_dir, WORK_ROOT))
+        cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
+    except _Rejected as exc:
+        return _bad_arguments("crawl_list", str(exc))
+    if company is not None:
+        key = _company_key(company, cfg_dir)
+        if key is None:
+            return _bad_arguments("crawl_list", f"company not in config: {company}")
+        return await _crawl_one(key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+    try:
+        merged = load_all_company_configs(str(cfg_dir))
+    except (OSError, ValueError) as exc:
+        return _bad_arguments("crawl_list", f"config unreadable: {exc}")
+    keys = [str(key) for key, cfg in merged.items() if isinstance(cfg, dict) and cfg.get("enabled", True)]
+    if not keys:
+        return _bad_arguments("crawl_list", "no enabled companies in config")
+    runs: list[tuple[str, Envelope]] = []
+    for key in keys:
+        env = await _crawl_one(key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+        runs.append((key, env))
+    return _aggregate_crawl(out_dir, runs)
