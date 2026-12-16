@@ -26,12 +26,17 @@ ALLOWED_DETAILS: dict[str, FlagKind] = {
     "--max-jobs": "int",
     "--output": "output_path",
     "--config-dir": "config_dir",
+    "--timeout-ms": "int",
 }
 ALLOWED_BATCH: dict[str, FlagKind] = {
     "--input-path": "input_path",
     "--company": "str",
     "--output-json": "output_path",
     "--config-dir": "config_dir",
+    "--min-sections-for-real-jd": "int",
+    "--min-description-chars": "int",
+    # no float FlagKind; passed through as str and parsed by the CLI
+    "--fallback-min-section-confidence": "str",
 }
 
 ALLOWED_CRAWL_LIST: dict[str, FlagKind] = {
@@ -64,7 +69,10 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         "--timeout-ms": 30000,
     },
     "crawl_details": {"--config-dir": CONFIG_DIR.relative_to(REPO_ROOT).as_posix()},
-    "batch_processor": {"--config-dir": CONFIG_DIR.relative_to(REPO_ROOT).as_posix()},
+    "batch_processor": {
+        "--config-dir": CONFIG_DIR.relative_to(REPO_ROOT).as_posix(),
+        "--input-path": "data/work/details_test.json",
+    },
 }
 
 
