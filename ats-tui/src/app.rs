@@ -224,6 +224,7 @@ pub struct App {
     pub next_poll: Option<Instant>,
     pub awaiting_poll: bool,
     pub progress_line: Option<usize>,
+    pub crawl_started: Option<Instant>,
 }
 
 impl Default for App {
@@ -258,6 +259,7 @@ impl Default for App {
             next_poll: None,
             awaiting_poll: false,
             progress_line: None,
+            crawl_started: None,
         };
         app.rebuild_candidates();
         app
@@ -817,6 +819,16 @@ fn is_crawl_all(command: &Command) -> bool {
 
 fn is_finished(status: &str) -> bool {
     matches!(status, "done" | "cancelled" | "failed")
+}
+
+fn format_elapsed(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    format!("{}m {}s", secs / 60, secs % 60)
+}
+
+fn finish_line(elapsed: Duration) -> String {
+    let done = chrono::Local::now().format("%I:%M:%S %p");
+    format!("crawl_list for {} · done {done}", format_elapsed(elapsed))
 }
 
 fn job_from_envelope(text: &str) -> Option<JobResult> {
@@ -2471,6 +2483,75 @@ mod tests {
                 "output: out/job-1.json".to_owned()
             ]
         );
+    }
+
+    fn started_polling_app(elapsed: Duration) -> App {
+        App {
+            crawl_started: Some(Instant::now() - elapsed),
+            ..polling_app()
+        }
+    }
+
+    fn is_clock_12h(text: &str) -> bool {
+        let bytes = text.as_bytes();
+        bytes.len() == 11
+            && bytes[2] == b':'
+            && bytes[5] == b':'
+            && bytes[8] == b' '
+            && bytes[..2]
+                .iter()
+                .chain(&bytes[3..5])
+                .chain(&bytes[6..8])
+                .all(u8::is_ascii_digit)
+            && matches!(&text[9..], "AM" | "PM")
+    }
+
+    #[test]
+    fn format_elapsed_is_minutes_and_seconds() {
+        assert_eq!(format_elapsed(Duration::from_secs(0)), "0m 0s");
+        assert_eq!(format_elapsed(Duration::from_millis(59_999)), "0m 59s");
+        assert_eq!(format_elapsed(Duration::from_secs(3_605)), "60m 5s");
+    }
+
+    #[test]
+    fn finish_poll_done_appends_elapsed_and_finish_line() {
+        let mut app = started_polling_app(Duration::from_secs(578));
+        app.finish_poll(Ok(finished_envelope("done")));
+        let last = app.response.last().expect("finish line");
+        let clock = last
+            .strip_prefix("crawl_list for 9m 38s · done ")
+            .expect("elapsed prefix");
+        assert!(is_clock_12h(clock), "bad clock: {clock}");
+        assert!(app.crawl_started.is_none());
+    }
+
+    #[test]
+    fn manual_status_finishing_polled_job_appends_finish_line_once() {
+        let mut app = started_polling_app(Duration::from_secs(60));
+        start_call(&mut app, "/crawl_list_status");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(finished_envelope("done")));
+        assert!(app
+            .response
+            .last()
+            .is_some_and(|line| line.starts_with("crawl_list for 1m 0s · done ")));
+        start_call(&mut app, "/crawl_list_status");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(finished_envelope("done")));
+        let lines = app
+            .response
+            .iter()
+            .filter(|line| line.starts_with("crawl_list for "))
+            .count();
+        assert_eq!(lines, 1);
+    }
+
+    #[test]
+    fn finish_poll_error_clears_crawl_start() {
+        let mut app = started_polling_app(Duration::from_secs(5));
+        app.finish_poll(Err("boom".to_owned()));
+        assert!(app.crawl_started.is_none());
+        assert!(!app.response.iter().any(|line| line.starts_with("crawl_list for ")));
     }
 
     #[test]
