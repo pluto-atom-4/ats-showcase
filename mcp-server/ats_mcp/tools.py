@@ -46,6 +46,7 @@ ALLOWED_CRAWL_LIST: dict[str, FlagKind] = {
     "--timeout-ms": "int",
     "--output-dir": "output_dir",
     "--config-dir": "config_dir",
+    "--force": "bool",
 }
 
 TOOL_FLAGS: dict[str, dict[str, FlagKind]] = {

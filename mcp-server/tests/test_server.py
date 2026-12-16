@@ -188,6 +188,22 @@ def test_new_flags_in_flags_meta_with_kinds() -> None:
     assert "--log-level" not in entries and "--log-level" not in details
 
 
+def test_crawl_list_force_flag_is_bool_without_default() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    crawl_list = {e["flag"]: e for e in (tools["crawl_list"].meta or {})["ats/allowedFlags"]}
+
+    assert crawl_list["--force"]["kind"] == "bool"
+    assert crawl_list["--force"]["required"] is False
+    assert "default" not in crawl_list["--force"]
+    assert "--force" in ALLOWED_CRAWL_LIST
+    assert ALLOWED_CRAWL_LIST["--force"] == "bool"
+
+
+def test_log_level_absent_from_all_allowed_tables() -> None:
+    for table in (ALLOWED_CRAWL_LIST, ALLOWED_DETAILS, ALLOWED_BATCH):
+        assert "--log-level" not in table
+
+
 def test_allowed_flags_meta_absent_on_query_and_stats_tools() -> None:
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
 
@@ -205,6 +221,7 @@ def test_allowed_flags_not_in_crawl_details_input_schema() -> None:
 
 # Allowlisted for the CLI but not exposed as tool parameters.
 ALLOWLIST_ONLY_FLAGS: dict[str, set[str]] = {
+    "crawl_list": {"--force"},
     "crawl_details": {"--timeout-ms"},
     "batch_processor": {
         "--min-sections-for-real-jd",
