@@ -1,38 +1,48 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
+use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
 use crate::suggest;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
+use serde_json::Value;
 
-const USAGE_HINT: &str =
-    "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor";
-const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor";
+const USAGE_HINT: &str = "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
+const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
 const WAITING_HINT: &str = "[waiting...]";
 const FLOATING_PAGE: i16 = 10;
-const COMMAND_WORDS: [&str; 5] = [
+const COMMAND_WORDS: [&str; 7] = [
     "stats",
     "query",
     "crawl_list",
     "crawl_details",
     "batch_processor",
+    "crawl_list_status",
+    "crawl_list_cancel",
 ];
 const HISTORY_CAP: usize = 50;
+const POLL_INTERVAL: Duration = Duration::from_secs(5);
+const RUNNING_STATUS: &str = "running";
 pub(crate) const TOOL_STATS: &str = "get_stats";
 pub(crate) const TOOL_QUERY: &str = "query_jobs";
 pub(crate) const TOOL_CRAWL_LIST: &str = "crawl_list";
 pub(crate) const TOOL_CRAWL_DETAILS: &str = "crawl_details";
 pub(crate) const TOOL_BATCH_PROCESSOR: &str = "batch_processor";
+pub(crate) const TOOL_CRAWL_LIST_STATUS: &str = "crawl_list_status";
+pub(crate) const TOOL_CRAWL_LIST_CANCEL: &str = "crawl_list_cancel";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Stats,
     Query { keyword: String, min_score: i64 },
     CrawlList { args: Vec<String> },
+    CrawlListStatus { job: Option<String> },
+    CrawlListCancel { job: Option<String> },
     CrawlDetails { args: Vec<String> },
     BatchProcessor { args: Vec<String> },
     Usage,
@@ -49,9 +59,25 @@ pub fn parse_command(input: &str) -> Command {
         Some("stats") if args.is_empty() => Command::Stats,
         Some("query") => parse_query(&args),
         Some("crawl_list") => Command::CrawlList { args: owned(&args) },
+        Some("crawl_list_status") => {
+            job_command(&args).map_or(Command::Usage, |job| Command::CrawlListStatus { job })
+        }
+        Some("crawl_list_cancel") => {
+            job_command(&args).map_or(Command::Usage, |job| Command::CrawlListCancel { job })
+        }
         Some("crawl_details") => Command::CrawlDetails { args: owned(&args) },
         Some("batch_processor") => Command::BatchProcessor { args: owned(&args) },
         _ => Command::Usage,
+    }
+}
+
+/// `None` for malformed args; `Some(None)` when no job id was given.
+fn job_command(args: &[&str]) -> Option<Option<String>> {
+    match args {
+        [] => Some(None),
+        [id] if !id.starts_with('-') => Some(Some((*id).to_owned())),
+        ["--job", id] => Some(Some((*id).to_owned())),
+        _ => None,
     }
 }
 
@@ -190,6 +216,11 @@ pub struct App {
     // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
     pub(crate) history: Vec<String>,
     pub(crate) submit_counts: HashMap<String, u32>,
+    pub crawl_job: Option<String>,
+    pub polling: bool,
+    pub next_poll: Option<Instant>,
+    pub awaiting_poll: bool,
+    pub progress_line: Option<usize>,
 }
 
 impl Default for App {
@@ -217,6 +248,11 @@ impl Default for App {
             catalog: ToolCatalog::default(),
             history: Vec::new(),
             submit_counts: HashMap::new(),
+            crawl_job: None,
+            polling: false,
+            next_poll: None,
+            awaiting_poll: false,
+            progress_line: None,
         };
         app.rebuild_candidates();
         app
@@ -515,6 +551,16 @@ impl App {
                     let level = record.level.parse().unwrap_or(log::Level::Info);
                     write_record(level, &record.target, &record.message, &[]);
                 }
+                if let Some(job) = job_from_envelope(text).filter(|_| env.ok) {
+                    if tool == TOOL_CRAWL_LIST && job.status.as_deref() == Some(RUNNING_STATUS) {
+                        self.start_polling(job.job_id);
+                        return;
+                    }
+                    let stored = self.crawl_job.as_deref() == Some(job.job_id.as_str());
+                    if stored && job.status.as_deref().is_some_and(is_finished) {
+                        self.polling = false;
+                    }
+                }
                 let lines = render_envelope(&env, self.show_python);
                 self.response.extend(lines.iter().map(ToString::to_string));
             }
@@ -527,12 +573,135 @@ impl App {
         write_record(log::Level::Error, "mcp", tool, &[("outcome", "error")]);
     }
 
+    /// Returns the next poll for the stored job when it is due and none is in flight.
+    pub fn due_poll(&mut self, now: Instant) -> Option<Command> {
+        if !self.polling || self.awaiting_poll || self.next_poll.is_none_or(|at| at > now) {
+            return None;
+        }
+        let job = self.crawl_job.clone()?;
+        self.awaiting_poll = true;
+        Some(Command::CrawlListStatus { job: Some(job) })
+    }
+
+    /// Applies one status poll; a finished job prints its summary and stops polling.
+    pub fn finish_poll(&mut self, outcome: Result<String, String>) {
+        // The waiting marker stays last so a poll reply cannot strand it mid-pane.
+        let marker = self.busy
+            && self
+                .response
+                .last()
+                .is_some_and(|line| line == WAITING_HINT);
+        if marker {
+            self.response.pop();
+        }
+        self.apply_poll(outcome);
+        if marker {
+            self.response.push(WAITING_HINT.to_owned());
+        }
+    }
+
+    fn apply_poll(&mut self, outcome: Result<String, String>) {
+        self.awaiting_poll = false;
+        if !self.polling {
+            return;
+        }
+        let text = match outcome {
+            Ok(text) => text,
+            Err(e) => return self.fail_poll(&e),
+        };
+        let job = match (
+            crate::mcp_envelope::parse_envelope(&text),
+            job_from_envelope(&text),
+        ) {
+            (Ok(env), Some(job)) if env.ok => job,
+            (Ok(env), _) if !env.ok => return self.fail_poll(&envelope_error_text(&env)),
+            (Err(e), _) => return self.fail_poll(&e),
+            (Ok(_), _) => return self.fail_poll("job envelope missing job_id"),
+        };
+        match job.status.as_deref() {
+            Some(RUNNING_STATUS) => {
+                self.show_progress(&job);
+                self.next_poll = Some(Instant::now() + POLL_INTERVAL);
+            }
+            Some(status) if is_finished(status) => {
+                self.polling = false;
+                self.apply_envelope(TOOL_CRAWL_LIST_STATUS, &text);
+            }
+            _ => self.fail_poll("unexpected job status"),
+        }
+    }
+
+    fn show_progress(&mut self, job: &JobResult) {
+        let (done, companies, jobs, failed) = job.counts.as_ref().map_or((0, 0, 0, 0), |c| {
+            (
+                c.done.unwrap_or(0),
+                c.companies.unwrap_or(0),
+                c.jobs.unwrap_or(0),
+                c.failed.unwrap_or(0),
+            )
+        });
+        let line = format!("crawl {done}/{companies} companies, {jobs} jobs, {failed} failed");
+        match self
+            .progress_line
+            .filter(|&index| index < self.response.len())
+        {
+            Some(index) => self.response[index] = line,
+            None => {
+                self.progress_line = Some(self.response.len());
+                self.response.push(line);
+            }
+        }
+    }
+
+    fn fail_poll(&mut self, message: &str) {
+        self.polling = false;
+        self.push_error(TOOL_CRAWL_LIST_STATUS, message);
+    }
+
+    fn start_polling(&mut self, job_id: String) {
+        self.response.push(format!("crawl started (job {job_id})"));
+        self.crawl_job = Some(job_id);
+        self.progress_line = None;
+        self.polling = true;
+        self.next_poll = Some(Instant::now() + POLL_INTERVAL);
+    }
+
+    /// Refuses a command before it is sent; fills a missing job id from the stored one.
+    fn check_command(&self, command: Command) -> Result<Command, String> {
+        match command {
+            Command::CrawlList { args }
+                if self.polling && !args.iter().any(|arg| arg.as_str() == "--company") =>
+            {
+                let job = self.crawl_job.as_deref().unwrap_or_default();
+                Err(format!("crawl already running (job {job})"))
+            }
+            Command::CrawlListStatus { job } => Ok(Command::CrawlListStatus {
+                job: Some(self.resolve_job(job, "crawl_list_status")?),
+            }),
+            Command::CrawlListCancel { job } => Ok(Command::CrawlListCancel {
+                job: Some(self.resolve_job(job, "crawl_list_cancel")?),
+            }),
+            other => Ok(other),
+        }
+    }
+
+    fn resolve_job(&self, job: Option<String>, word: &str) -> Result<String, String> {
+        job.or_else(|| self.crawl_job.clone())
+            .ok_or_else(|| format!("usage: /{word} [job_id] (no crawl job stored)"))
+    }
+
     fn submit(&mut self) {
         let line = std::mem::take(&mut self.prompt);
         self.cursor = 0;
         self.suggestions = None;
         self.response.push(format!("> {line}"));
-        let command = parse_command(&line);
+        let command = match self.check_command(parse_command(&line)) {
+            Ok(command) => command,
+            Err(reply) => {
+                self.response.push(reply);
+                return;
+            }
+        };
         if command == Command::Usage {
             self.response.push(non_command_reply(&line).to_owned());
         } else {
@@ -595,6 +764,8 @@ fn tool_name(command: &Command) -> Option<&'static str> {
         Command::Stats => Some(TOOL_STATS),
         Command::Query { .. } => Some(TOOL_QUERY),
         Command::CrawlList { .. } => Some(TOOL_CRAWL_LIST),
+        Command::CrawlListStatus { .. } => Some(TOOL_CRAWL_LIST_STATUS),
+        Command::CrawlListCancel { .. } => Some(TOOL_CRAWL_LIST_CANCEL),
         Command::CrawlDetails { .. } => Some(TOOL_CRAWL_DETAILS),
         Command::BatchProcessor { .. } => Some(TOOL_BATCH_PROCESSOR),
     }
@@ -605,6 +776,8 @@ fn tool_for_word(word: &str) -> Option<&'static str> {
         "stats" => Some(TOOL_STATS),
         "query" => Some(TOOL_QUERY),
         "crawl_list" => Some(TOOL_CRAWL_LIST),
+        "crawl_list_status" => Some(TOOL_CRAWL_LIST_STATUS),
+        "crawl_list_cancel" => Some(TOOL_CRAWL_LIST_CANCEL),
         "crawl_details" => Some(TOOL_CRAWL_DETAILS),
         "batch_processor" => Some(TOOL_BATCH_PROCESSOR),
         _ => None,
@@ -614,8 +787,30 @@ fn tool_for_word(word: &str) -> Option<&'static str> {
 fn is_envelope_tool(tool: &str) -> bool {
     matches!(
         tool,
-        TOOL_CRAWL_LIST | TOOL_CRAWL_DETAILS | TOOL_BATCH_PROCESSOR
+        TOOL_CRAWL_LIST
+            | TOOL_CRAWL_DETAILS
+            | TOOL_BATCH_PROCESSOR
+            | TOOL_CRAWL_LIST_STATUS
+            | TOOL_CRAWL_LIST_CANCEL
     )
+}
+
+fn is_finished(status: &str) -> bool {
+    matches!(status, "done" | "cancelled" | "failed")
+}
+
+fn job_from_envelope(text: &str) -> Option<JobResult> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    parse_job_result(value.get("result")?)
+}
+
+fn envelope_error_text(env: &Envelope) -> String {
+    let error = env.error.as_ref();
+    let code = error.and_then(|e| e.code.as_deref()).unwrap_or("error");
+    let message = error
+        .and_then(|e| e.message.as_deref())
+        .unwrap_or("(no message)");
+    format!("[{code}] {message}")
 }
 
 fn log_outcome(tool: Option<&str>, outcome: &str) {
@@ -2133,6 +2328,272 @@ mod tests {
         let mut app = hint_app("/crawl_list --company ", crawl_catalog());
         app.handle_key(press(KeyCode::Tab));
         assert_eq!(app.prompt, "/crawl_list --company ");
+    }
+
+    fn running_envelope(done: u64) -> String {
+        format!(
+            r#"{{"schema_version": 1, "ok": true,
+                "result": {{"job_id": "job-1", "status": "running",
+                    "counts": {{"companies": 3, "done": {done}, "jobs": 10, "failed": 1}},
+                    "failed": null}}, "log": []}}"#
+        )
+    }
+
+    fn finished_envelope(status: &str) -> String {
+        format!(
+            r#"{{"schema_version": 1, "ok": true,
+                "result": {{"job_id": "job-1", "status": "{status}",
+                    "summary": "crawled 3 companies", "output_path": "out/job-1.json"}},
+                "log": []}}"#
+        )
+    }
+
+    fn polling_app() -> App {
+        App {
+            crawl_job: Some("job-1".to_owned()),
+            polling: true,
+            ..App::default()
+        }
+    }
+
+    #[test]
+    fn parse_job_commands_take_bare_or_flag_id() {
+        assert_eq!(
+            parse_command("/crawl_list_status"),
+            Command::CrawlListStatus { job: None }
+        );
+        assert_eq!(
+            parse_command("/crawl_list_status job-1"),
+            Command::CrawlListStatus {
+                job: Some("job-1".to_owned())
+            }
+        );
+        assert_eq!(
+            parse_command("/CRAWL_LIST_CANCEL --job job-2"),
+            Command::CrawlListCancel {
+                job: Some("job-2".to_owned())
+            }
+        );
+        assert_eq!(parse_command("/crawl_list_cancel a b"), Command::Usage);
+        assert_eq!(parse_command("/crawl_list_status --job"), Command::Usage);
+    }
+
+    #[test]
+    fn due_poll_waits_for_interval_and_one_in_flight() {
+        let mut app = polling_app();
+        let base = Instant::now();
+        app.next_poll = Some(base + POLL_INTERVAL);
+        assert_eq!(
+            app.due_poll(base + POLL_INTERVAL - Duration::from_millis(1)),
+            None
+        );
+        assert_eq!(
+            app.due_poll(base + POLL_INTERVAL),
+            Some(Command::CrawlListStatus {
+                job: Some("job-1".to_owned())
+            })
+        );
+        assert!(app.awaiting_poll);
+        assert!(!app.busy);
+        assert_eq!(app.due_poll(base + POLL_INTERVAL * 3), None);
+
+        app.finish_poll(Ok(running_envelope(1)));
+        assert!(!app.awaiting_poll);
+        assert!(app.due_poll(Instant::now()).is_none());
+        assert!(app.due_poll(Instant::now() + POLL_INTERVAL).is_some());
+    }
+
+    #[test]
+    fn due_poll_is_silent_when_not_polling() {
+        let mut app = App {
+            crawl_job: Some("job-1".to_owned()),
+            next_poll: Some(Instant::now()),
+            ..App::default()
+        };
+        assert_eq!(app.due_poll(Instant::now() + POLL_INTERVAL), None);
+        assert!(!app.awaiting_poll);
+    }
+
+    #[test]
+    fn finish_poll_running_replaces_progress_line_in_place() {
+        let mut app = polling_app();
+        app.finish_poll(Ok(running_envelope(1)));
+        app.finish_poll(Ok(running_envelope(2)));
+        assert_eq!(
+            app.response,
+            vec!["crawl 2/3 companies, 10 jobs, 1 failed".to_owned()]
+        );
+        assert!(app.polling);
+        assert!(app.next_poll.is_some());
+    }
+
+    #[test]
+    fn finish_poll_done_prints_summary_and_stops_keeping_job() {
+        let mut app = polling_app();
+        app.finish_poll(Ok(running_envelope(3)));
+        app.finish_poll(Ok(finished_envelope("done")));
+        assert!(!app.polling);
+        assert_eq!(app.crawl_job.as_deref(), Some("job-1"));
+        assert!(!app.busy);
+        assert_eq!(
+            app.response[1..],
+            [
+                "crawled 3 companies".to_owned(),
+                "output: out/job-1.json".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn finish_poll_errors_stop_polling_and_keep_job() {
+        let mut app = polling_app();
+        app.finish_poll(Err("boom".to_owned()));
+        assert_eq!(app.response, vec!["error: boom".to_owned()]);
+        assert!(!app.polling);
+        assert_eq!(app.crawl_job.as_deref(), Some("job-1"));
+
+        let mut app = polling_app();
+        app.finish_poll(Ok("not json".to_owned()));
+        assert!(!app.polling);
+        assert!(app.response[0].starts_with("error: invalid envelope JSON"));
+
+        let mut app = polling_app();
+        app.finish_poll(Ok(envelope_error("bad_arguments", "unknown job_id: x")));
+        assert!(!app.polling);
+        assert_eq!(
+            app.response,
+            vec!["error: [bad_arguments] unknown job_id: x".to_owned()]
+        );
+        assert_eq!(app.crawl_job.as_deref(), Some("job-1"));
+    }
+
+    #[test]
+    fn finish_poll_keeps_waiting_marker_last_while_busy() {
+        let mut app = polling_app();
+        start_call(&mut app, "/stats");
+        assert!(app.take_pending().is_some());
+        app.finish_poll(Ok(running_envelope(1)));
+        assert_eq!(
+            app.response,
+            vec![
+                "> /stats".to_owned(),
+                "crawl 1/3 companies, 10 jobs, 1 failed".to_owned(),
+                WAITING_HINT.to_owned(),
+            ]
+        );
+        app.finish_call(Ok("jobs: 3".to_owned()));
+        assert!(!app.busy);
+        assert_eq!(app.response.last().map(String::as_str), Some("jobs: 3"));
+    }
+
+    #[test]
+    fn crawl_list_running_reply_starts_polling_without_render() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(running_envelope(0)));
+        assert!(app.polling);
+        assert!(!app.busy);
+        assert_eq!(app.crawl_job.as_deref(), Some("job-1"));
+        assert_eq!(
+            app.response,
+            vec![
+                "> /crawl_list".to_owned(),
+                "crawl started (job job-1)".to_owned()
+            ]
+        );
+        assert!(app.due_poll(Instant::now()).is_none());
+        assert!(app.due_poll(Instant::now() + POLL_INTERVAL).is_some());
+    }
+
+    #[test]
+    fn crawl_list_without_company_is_refused_while_running() {
+        let mut app = polling_app();
+        start_call(&mut app, "/crawl_list --headless");
+        assert_eq!(
+            app.response,
+            vec![
+                "> /crawl_list --headless".to_owned(),
+                "crawl already running (job job-1)".to_owned()
+            ]
+        );
+        assert!(!app.busy);
+        assert_eq!(app.take_pending(), None);
+
+        start_call(&mut app, "/crawl_list --company Acme");
+        assert!(app.busy);
+        assert!(matches!(
+            app.take_pending(),
+            Some(Command::CrawlList { .. })
+        ));
+    }
+
+    #[test]
+    fn status_without_any_job_id_shows_usage_and_sends_nothing() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list_status");
+        assert_eq!(
+            app.response.last().map(String::as_str),
+            Some("usage: /crawl_list_status [job_id] (no crawl job stored)")
+        );
+        assert!(!app.busy);
+        assert_eq!(app.take_pending(), None);
+
+        start_call(&mut app, "/crawl_list_cancel");
+        assert_eq!(
+            app.response.last().map(String::as_str),
+            Some("usage: /crawl_list_cancel [job_id] (no crawl job stored)")
+        );
+        assert_eq!(app.take_pending(), None);
+    }
+
+    #[test]
+    fn status_without_id_uses_stored_job() {
+        let mut app = polling_app();
+        start_call(&mut app, "/crawl_list_status");
+        assert_eq!(
+            app.take_pending(),
+            Some(Command::CrawlListStatus {
+                job: Some("job-1".to_owned())
+            })
+        );
+    }
+
+    #[test]
+    fn manual_cancel_of_stored_job_stops_polling_and_keeps_id() {
+        let mut app = polling_app();
+        start_call(&mut app, "/crawl_list_cancel");
+        assert_eq!(
+            app.take_pending(),
+            Some(Command::CrawlListCancel {
+                job: Some("job-1".to_owned())
+            })
+        );
+        app.finish_call(Ok(finished_envelope("cancelled")));
+        assert!(!app.polling);
+        assert!(!app.busy);
+        assert_eq!(app.crawl_job.as_deref(), Some("job-1"));
+    }
+
+    #[test]
+    fn manual_status_unknown_id_shows_server_error_text() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list_status x");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(envelope_error("bad_arguments", "unknown job_id: x")));
+        assert_eq!(
+            app.response.last().map(String::as_str),
+            Some("error [bad_arguments]: unknown job_id: x")
+        );
+    }
+
+    #[test]
+    fn job_command_words_are_suggested_and_ranked() {
+        let app = App::default();
+        assert!(app.candidates.iter().any(|c| c == "crawl_list_status"));
+        assert!(app.candidates.iter().any(|c| c == "crawl_list_cancel"));
+        assert!(UNKNOWN_HINT.contains("/crawl_list_status"));
+        assert!(UNKNOWN_HINT.contains("/crawl_list_cancel"));
     }
 
     #[test]
