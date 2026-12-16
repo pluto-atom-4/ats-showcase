@@ -86,16 +86,28 @@ def test_query_jobs_empty_db_returns_empty(db_path: Path) -> None:
     assert server.query_jobs("python") == []
 
 
-def test_lists_all_five_tools() -> None:
+def test_lists_all_seven_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
     assert sorted(t.name for t in tools) == [
         "batch_processor",
         "crawl_details",
         "crawl_list",
+        "crawl_list_cancel",
+        "crawl_list_status",
         "get_stats",
         "query_jobs",
     ]
+
+
+@pytest.mark.parametrize("name", ["crawl_list_status", "crawl_list_cancel"])
+def test_job_tools_take_only_required_job_id(name: str) -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    schema = tools[name].input_schema
+
+    assert set(schema["properties"]) == {"job_id"}
+    assert schema["required"] == ["job_id"]
+    assert not (tools[name].meta or {}).get("ats/allowedFlags")
 
 
 def test_log_level_exposed_only_on_crawl_tools() -> None:
