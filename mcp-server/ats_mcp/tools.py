@@ -228,7 +228,7 @@ async def batch_processor(
 
 
 async def _crawl_one(
-    key: str, out_dir: str, cfg_dir: Path, *, headless: bool, timeout_ms: int, log_level: str
+    key: str, out_dir: str, cfg_dir: Path, *, headless: bool, timeout_ms: int, log_level: str, force: bool = False
 ) -> Envelope:
     args = {
         "--company": key,
@@ -237,6 +237,8 @@ async def _crawl_one(
         "--timeout-ms": str(timeout_ms),
         ("--headless" if headless else "--no-headless"): "true",
     }
+    if force:
+        args["--force"] = "true"
     env = await run_tool(
         "crawl_list",
         LIST_MODULE,
@@ -319,11 +321,20 @@ def _job_envelope(tool: str, job_id: str, job: JobState, out_dir: str) -> Envelo
 
 
 def _crawl_all_work(
-    keys: list[str], out_dir: str, cfg_dir: Path, *, headless: bool, timeout_ms: int, log_level: str
+    keys: list[str],
+    out_dir: str,
+    cfg_dir: Path,
+    *,
+    headless: bool,
+    timeout_ms: int,
+    log_level: str,
+    force: bool = False,
 ) -> Work:
     async def work(record: Recorder) -> None:
         for key in keys:
-            env = await _crawl_one(key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+            env = await _crawl_one(
+                key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level, force=force
+            )
             record((key, env))
 
     return work
@@ -346,8 +357,9 @@ async def crawl_list(
     log_level: str = "info",
     output_dir: str | None = None,
     config_dir: str | None = None,
+    force: bool = False,
 ) -> Envelope:
-    """Crawl one company, or start a job over all enabled companies (poll crawl_list_status with the job_id)."""
+    """Crawl one company, or start an all-companies job (poll crawl_list_status). force=True re-crawls."""
     try:
         out_dir = str(WORK_ROOT) if output_dir is None else str(resolve_work_dir(output_dir, WORK_ROOT))
         cfg_dir = CONFIG_DIR if config_dir is None else _resolve_config_dir(config_dir)
@@ -357,7 +369,9 @@ async def crawl_list(
         key = _company_key(company, cfg_dir)
         if key is None:
             return _bad_arguments("crawl_list", f"company not in config: {company}")
-        return await _crawl_one(key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+        return await _crawl_one(
+            key, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level, force=force
+        )
     try:
         merged = load_all_company_configs(str(cfg_dir))
     except (OSError, ValueError) as exc:
@@ -368,7 +382,9 @@ async def crawl_list(
     running = _running_crawl_all()
     if running is not None:
         return _bad_arguments("crawl_list", f"crawl already running (job {running})")
-    work = _crawl_all_work(keys, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level)
+    work = _crawl_all_work(
+        keys, out_dir, cfg_dir, headless=headless, timeout_ms=timeout_ms, log_level=log_level, force=force
+    )
     try:
         job_id = _REGISTRY.start(len(keys), work)
     except JobLimitError as exc:

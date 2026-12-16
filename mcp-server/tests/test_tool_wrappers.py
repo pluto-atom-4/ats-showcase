@@ -235,6 +235,16 @@ def test_crawl_list_headless_emits_exactly_one_flag(
     assert absent not in argv
 
 
+@pytest.mark.parametrize(("force", "present"), [(False, False), (True, True)])
+def test_crawl_list_force_flag_single_company(harness: Harness, force: bool, present: bool) -> None:
+    harness.install(_dir_writer([]))
+
+    asyncio.run(tools.crawl_list("Acme", force=force))
+
+    argv = harness.argvs[0]
+    assert argv.count("--force") == (1 if present else 0)
+
+
 def test_crawl_list_passes_timeout_ms(harness: Harness) -> None:
     harness.install(_dir_writer([]))
 
@@ -579,6 +589,18 @@ def test_crawl_list_without_company_crawls_all_enabled(harness: Harness) -> None
     assert sorted(argv[argv.index("--company") + 1] for argv in harness.argvs) == ["Acme", "Beta"]
     for argv in harness.argvs:
         assert argv[argv.index("--output-dir") + 1] == str(harness.root)
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_crawl_list_force_reaches_all_companies_job(harness: Harness, force: bool) -> None:
+    _write_companies(harness, {"Acme": {"name": "Acme Corp"}, "Beta": {"name": "Beta Ltd"}})
+    harness.install(_company_writer({"Acme": [], "Beta": []}))
+
+    asyncio.run(_crawl_all(force=force))
+
+    assert len(harness.argvs) == 2
+    for argv in harness.argvs:
+        assert ("--force" in argv) is force
 
 
 def test_crawl_list_all_start_returns_job_handle_running(harness: Harness) -> None:

@@ -232,13 +232,12 @@ def test_allowed_flags_not_in_crawl_details_input_schema() -> None:
 
 
 # Allowlisted for the CLI but not exposed as tool parameters.
-ALLOWLIST_ONLY_FLAGS: dict[str, set[str]] = {
-    "crawl_list": {"--force"},
-}
+ALLOWLIST_ONLY_FLAGS: dict[str, set[str]] = {}
 PARAM_FOR_FLAG = {
     "--company": "company",
     "--headless": "headless",
     "--no-headless": "headless",
+    "--force": "force",
     "--timeout-ms": "timeout_ms",
     "--output-dir": "output_dir",
     "--config-dir": "config_dir",
