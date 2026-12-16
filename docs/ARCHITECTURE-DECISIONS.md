@@ -671,6 +671,8 @@ Claude has soft limits:
 
 When `crawl_list` runs all enabled companies (company omitted), it returns a job handle immediately. Clients poll `crawl_list_status(job_id)` until the job finishes. `crawl_list_cancel(job_id)` stops a running job. The single-company path is unchanged and stays synchronous.
 
+Status: planned under #1405. Current code is synchronous until that work lands.
+
 ### Why
 
 The TUI waits up to 11 minutes on one tool call (TOOL_WAIT). A crawl of all enabled companies can run longer than that. MCP progress notifications alone do not extend the client-side wait, so a long all-company crawl times out on the client even while it is still working.
