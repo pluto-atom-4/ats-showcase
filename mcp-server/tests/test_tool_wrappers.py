@@ -565,6 +565,9 @@ def test_crawl_list_without_company_crawls_all_enabled(harness: Harness) -> None
 
     env = asyncio.run(_crawl_all())
 
+    assert env.ok is True
+    assert env.error is None
+    assert env.meta.exit_code == 0
     assert env.result is not None
     assert env.result.summary == "crawl_list: companies=2, jobs=3"
     assert env.result.counts == {"companies": 2, "done": 2, "jobs": 3, "failed": 0}
@@ -761,6 +764,7 @@ def test_crawl_list_all_two_failures_of_three_counts_both(harness: Harness) -> N
 
     env = asyncio.run(_crawl_all())
 
+    assert env.ok is True
     assert _body(env)["status"] == "done"
     assert env.result is not None
     assert env.result.counts == {"companies": 3, "done": 3, "jobs": 1, "failed": 2}
@@ -774,6 +778,8 @@ def test_crawl_list_all_every_company_failing_is_done_with_failed_counts(harness
 
     env = asyncio.run(_crawl_all())
 
+    assert env.ok is True
+    assert env.error is None
     assert _body(env)["status"] == "done"
     assert env.result is not None
     assert env.result.counts == {"companies": 2, "done": 2, "jobs": 0, "failed": 2}
