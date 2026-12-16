@@ -71,7 +71,6 @@ pub fn parse_command(input: &str) -> Command {
     }
 }
 
-/// `None` for malformed args; `Some(None)` when no job id was given.
 fn job_command(args: &[&str]) -> Option<Option<String>> {
     match args {
         [] => Some(None),
@@ -166,6 +165,8 @@ fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
 /stats\n\
 /query <keyword> [min_score]\n\
 /crawl_list\n\
+/crawl_list_status [job_id]\n\
+/crawl_list_cancel [job_id]\n\
 /crawl_details\n\
 /batch_processor\n\
 Keys:\n\
@@ -211,6 +212,7 @@ pub struct App {
     pub focus_keys: Vec<(Chord, Focus)>,
     pub key_log: Box<dyn KeyLog>,
     pub in_flight: Option<&'static str>,
+    pub(crate) crawl_all_in_flight: bool,
     pub show_python: bool,
     pub(crate) catalog: ToolCatalog,
     // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
@@ -244,6 +246,7 @@ impl Default for App {
             focus_keys: focus_table(&KeysConfig::default()),
             key_log: Box::new(NoKeyLog),
             in_flight: None,
+            crawl_all_in_flight: false,
             show_python: false,
             catalog: ToolCatalog::default(),
             history: Vec::new(),
@@ -529,8 +532,11 @@ impl App {
         }
         self.busy = false;
         let tool = self.in_flight.take();
+        let crawl_all = std::mem::take(&mut self.crawl_all_in_flight);
         match (tool, outcome) {
-            (Some(tool), Ok(text)) if is_envelope_tool(tool) => self.apply_envelope(tool, &text),
+            (Some(tool), Ok(text)) if is_envelope_tool(tool) => {
+                self.apply_envelope(tool, &text, crawl_all);
+            }
             (Some(tool), Err(e)) if is_envelope_tool(tool) => self.push_error(tool, &e),
             (tool, Ok(text)) => {
                 self.response.extend(text.lines().map(str::to_owned));
@@ -543,7 +549,7 @@ impl App {
         }
     }
 
-    fn apply_envelope(&mut self, tool: &str, text: &str) {
+    fn apply_envelope(&mut self, tool: &str, text: &str, crawl_all: bool) {
         match crate::mcp_envelope::parse_envelope(text) {
             Ok(env) => {
                 for record in &env.log {
@@ -552,7 +558,10 @@ impl App {
                     write_record(level, &record.target, &record.message, &[]);
                 }
                 if let Some(job) = job_from_envelope(text).filter(|_| env.ok) {
-                    if tool == TOOL_CRAWL_LIST && job.status.as_deref() == Some(RUNNING_STATUS) {
+                    if crawl_all
+                        && tool == TOOL_CRAWL_LIST
+                        && job.status.as_deref() == Some(RUNNING_STATUS)
+                    {
                         self.start_polling(job.job_id);
                         return;
                     }
@@ -625,7 +634,7 @@ impl App {
             }
             Some(status) if is_finished(status) => {
                 self.polling = false;
-                self.apply_envelope(TOOL_CRAWL_LIST_STATUS, &text);
+                self.apply_envelope(TOOL_CRAWL_LIST_STATUS, &text, false);
             }
             _ => self.fail_poll("unexpected job status"),
         }
@@ -666,7 +675,6 @@ impl App {
         self.next_poll = Some(Instant::now() + POLL_INTERVAL);
     }
 
-    /// Refuses a command before it is sent; fills a missing job id from the stored one.
     fn check_command(&self, command: Command) -> Result<Command, String> {
         match command {
             Command::CrawlList { args }
@@ -709,6 +717,7 @@ impl App {
             self.response.push(WAITING_HINT.to_owned());
             self.busy = true;
             self.in_flight = tool_name(&command);
+            self.crawl_all_in_flight = is_crawl_all(&command);
         }
         self.pending = Some(command);
     }
@@ -793,6 +802,10 @@ fn is_envelope_tool(tool: &str) -> bool {
             | TOOL_CRAWL_LIST_STATUS
             | TOOL_CRAWL_LIST_CANCEL
     )
+}
+
+fn is_crawl_all(command: &Command) -> bool {
+    matches!(command, Command::CrawlList { args } if !args.iter().any(|arg| arg == "--company"))
 }
 
 fn is_finished(status: &str) -> bool {
@@ -2504,6 +2517,20 @@ mod tests {
         );
         assert!(app.due_poll(Instant::now()).is_none());
         assert!(app.due_poll(Instant::now() + POLL_INTERVAL).is_some());
+    }
+
+    #[test]
+    fn single_company_running_reply_does_not_start_polling() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list --company Acme");
+        app.finish_call(Ok(running_envelope(1)));
+        assert_eq!(app.crawl_job, None);
+        assert!(!app.polling);
+        assert_eq!(app.next_poll, None);
+        assert!(!app
+            .response
+            .iter()
+            .any(|line| line.starts_with("crawl started")));
     }
 
     #[test]

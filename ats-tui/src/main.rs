@@ -39,7 +39,6 @@ const TICK: Duration = Duration::from_millis(100);
 
 type CallOutcome = Result<String, String>;
 
-/// In-flight call and status-poll tasks, each with the channel that carries its outcome to the loop.
 struct Calls {
     tasks: JoinSet<()>,
     tx: UnboundedSender<CallOutcome>,
@@ -63,7 +62,6 @@ impl Calls {
         }
     }
 
-    /// Applies finished calls and polls without blocking; a task that died without sending is an error.
     fn drain(&mut self, app: &mut App) {
         while let Ok(outcome) = self.rx.try_recv() {
             app.finish_call(outcome);
