@@ -24,3 +24,4 @@ path = "ats-tui.log"
 # [layout]
 # direction = "horizontal"
 # panes = [{ name = "response", size = 70 }, { name = "prompt", size = 30 }]
+# borders = "lines" (default, box borders) or "contrast" (no border glyphs, so mouse selection copies only text)
