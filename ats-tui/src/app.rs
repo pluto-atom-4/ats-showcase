@@ -566,6 +566,7 @@ impl App {
                     let level = record.level.parse().unwrap_or(log::Level::Info);
                     write_record(level, &record.target, &record.message, &[]);
                 }
+                let mut finished_crawl = None;
                 if let Some(job) = job_from_envelope(text).filter(|_| env.ok) {
                     if crawl_all
                         && tool == TOOL_CRAWL_LIST
@@ -577,10 +578,14 @@ impl App {
                     let stored = self.crawl_job.as_deref() == Some(job.job_id.as_str());
                     if stored && job.status.as_deref().is_some_and(is_finished) {
                         self.polling = false;
+                        finished_crawl = self.crawl_started.take();
                     }
                 }
                 let lines = render_envelope(&env, self.show_python);
                 self.response.extend(lines.iter().map(ToString::to_string));
+                if let Some(started) = finished_crawl {
+                    self.response.push(finish_line(started.elapsed()));
+                }
             }
             Err(e) => self.push_error(tool, &e),
         }
@@ -673,6 +678,7 @@ impl App {
 
     fn fail_poll(&mut self, message: &str) {
         self.polling = false;
+        self.crawl_started = None;
         self.push_error(TOOL_CRAWL_LIST_STATUS, message);
     }
 
@@ -680,6 +686,7 @@ impl App {
         self.response.push(format!("crawl started (job {job_id})"));
         self.crawl_job = Some(job_id);
         self.progress_line = None;
+        self.crawl_started = Some(Instant::now());
         self.polling = true;
         self.next_poll = Some(Instant::now() + POLL_INTERVAL);
     }
@@ -2551,7 +2558,10 @@ mod tests {
         let mut app = started_polling_app(Duration::from_secs(5));
         app.finish_poll(Err("boom".to_owned()));
         assert!(app.crawl_started.is_none());
-        assert!(!app.response.iter().any(|line| line.starts_with("crawl_list for ")));
+        assert!(!app
+            .response
+            .iter()
+            .any(|line| line.starts_with("crawl_list for ")));
     }
 
     #[test]
