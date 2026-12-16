@@ -8,7 +8,7 @@ import pytest
 from ats_mcp import server
 from ats_mcp import tools as mcp_tools
 from ats_mcp.tools import ALLOWED_BATCH, ALLOWED_CRAWL_LIST, ALLOWED_DETAILS, BATCH_MODULE, DETAILS_MODULE, LIST_MODULE
-from ats_mcp.wrapper import _resolve_config_dir, resolve_work_dir
+from ats_mcp.wrapper import REPO_ROOT, _resolve_config_dir, resolve_work_dir
 from src.storage.assessment_store import AssessmentStore
 
 
@@ -167,6 +167,27 @@ def test_defaults_resolve_to_server_roots() -> None:
     assert defaults["--timeout-ms"] == 30000
 
 
+def test_batch_input_path_default_resolves_under_repo_root() -> None:
+    default = mcp_tools.DEFAULTS["batch_processor"]["--input-path"]
+    assert (REPO_ROOT / default).resolve().is_relative_to(REPO_ROOT.resolve())
+
+
+def test_new_flags_in_flags_meta_with_kinds() -> None:
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    entries = {e["flag"]: e for e in (tools["batch_processor"].meta or {})["ats/allowedFlags"]}
+    details = {e["flag"]: e for e in (tools["crawl_details"].meta or {})["ats/allowedFlags"]}
+
+    assert entries["--input-path"]["kind"] == "input_path"
+    assert entries["--input-path"]["default"] == "data/work/details_test.json"
+    assert entries["--min-sections-for-real-jd"]["kind"] == "int"
+    assert entries["--min-description-chars"]["kind"] == "int"
+    assert entries["--fallback-min-section-confidence"]["kind"] == "str"
+    assert "default" not in entries["--min-sections-for-real-jd"]
+    assert details["--timeout-ms"]["kind"] == "int"
+    assert "default" not in details["--timeout-ms"]
+    assert "--log-level" not in entries and "--log-level" not in details
+
+
 def test_allowed_flags_meta_absent_on_query_and_stats_tools() -> None:
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
 
@@ -182,6 +203,15 @@ def test_allowed_flags_not_in_crawl_details_input_schema() -> None:
     assert "ats/allowedFlags" not in schema
 
 
+# Allowlisted for the CLI but not exposed as tool parameters.
+ALLOWLIST_ONLY_FLAGS: dict[str, set[str]] = {
+    "crawl_details": {"--timeout-ms"},
+    "batch_processor": {
+        "--min-sections-for-real-jd",
+        "--min-description-chars",
+        "--fallback-min-section-confidence",
+    },
+}
 PARAM_FOR_FLAG = {
     "--company": "company",
     "--headless": "headless",
@@ -192,6 +222,9 @@ PARAM_FOR_FLAG = {
     "--input": "input",
     "--input-path": "input_path",
     "--max-jobs": "max_jobs",
+    "--min-sections-for-real-jd": "min_sections_for_real_jd",
+    "--min-description-chars": "min_description_chars",
+    "--fallback-min-section-confidence": "fallback_min_section_confidence",
 }
 SERVER_COMPUTED_FLAGS = {"--output", "--output-json"}
 DIR_PARAMS_NOT_FORWARDED = {"crawl_details": {"output_dir"}, "batch_processor": {"output_dir"}}
@@ -207,7 +240,11 @@ def test_schema_params_agree_with_allowed_flags() -> None:
 
     for name, table in tables.items():
         schema_params = set(tools[name].input_schema["properties"]) - {"log_level"}
-        flag_params = {PARAM_FOR_FLAG[f] for f in table if f not in SERVER_COMPUTED_FLAGS}
+        flag_params = {
+            PARAM_FOR_FLAG[f]
+            for f in table
+            if f not in SERVER_COMPUTED_FLAGS and f not in ALLOWLIST_ONLY_FLAGS.get(name, set())
+        }
         assert schema_params == flag_params | DIR_PARAMS_NOT_FORWARDED.get(name, set()), name
 
 
