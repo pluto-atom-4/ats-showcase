@@ -310,6 +310,7 @@ const CRAWL_LIST_FLAGS: &[FlagSpec] = &[
     ("--timeout-ms", "timeout_ms", Kind::Int),
     ("--output-dir", "output_dir", Kind::Text),
     ("--config-dir", "config_dir", Kind::Text),
+    ("--force", "force", Kind::Switch(true)),
 ];
 const CRAWL_DETAILS_FLAGS: &[FlagSpec] = &[
     ("--input", "input", Kind::Text),
@@ -640,9 +641,24 @@ mod tests {
             "--timeout-ms",
             "--output-dir",
             "--config-dir",
+            "--force",
         ];
         let actual: Vec<&str> = CRAWL_LIST_FLAGS.iter().map(|(name, _, _)| *name).collect();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn crawl_list_force_maps_to_true() {
+        let command = Command::CrawlList {
+            args: argv(&["--company", "Acme", "--force"]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Ok(Some((
+                "crawl_list",
+                json!({ "company": "Acme", "force": true })
+            )))
+        );
     }
 
     #[test]
