@@ -287,6 +287,8 @@ const CRAWL_LIST_FLAGS: &[FlagSpec] = &[
     ("--headless", "headless", Kind::Switch(true)),
     ("--no-headless", "headless", Kind::Switch(false)),
     ("--timeout-ms", "timeout_ms", Kind::Int),
+    ("--output-dir", "output_dir", Kind::Text),
+    ("--config-dir", "config_dir", Kind::Text),
 ];
 const CRAWL_DETAILS_FLAGS: &[FlagSpec] = &[
     ("--input", "input", Kind::Text),
@@ -536,6 +538,34 @@ mod tests {
             Ok(Some((
                 "crawl_list",
                 json!({ "company": "Acme", "headless": false, "timeout_ms": 5000 })
+            )))
+        );
+    }
+
+    #[test]
+    fn crawl_list_flag_names_match_server_order() {
+        let expected = [
+            "--company",
+            "--headless",
+            "--no-headless",
+            "--timeout-ms",
+            "--output-dir",
+            "--config-dir",
+        ];
+        let actual: Vec<&str> = CRAWL_LIST_FLAGS.iter().map(|(name, _, _)| *name).collect();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn crawl_list_sends_output_and_config_dirs() {
+        let command = Command::CrawlList {
+            args: argv(&["--output-dir", "out", "--config-dir", "cfg"]),
+        };
+        assert_eq!(
+            tool_request(command),
+            Ok(Some((
+                "crawl_list",
+                json!({ "output_dir": "out", "config_dir": "cfg" })
             )))
         );
     }
