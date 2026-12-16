@@ -49,11 +49,33 @@ TOOL_FLAGS: dict[str, dict[str, FlagKind]] = {
     "batch_processor": ALLOWED_BATCH,
 }
 
+# Mirrors CLI argparse required=True; --output is server-named from output_dir but still required by the CLI.
+REQUIRED: dict[str, frozenset[str]] = {
+    "crawl_list": frozenset(),
+    "crawl_details": frozenset({"--input", "--output"}),
+    "batch_processor": frozenset(),
+}
+
+# Server-applied values only (see tools.py bodies); CLI-only defaults are not listed.
+DEFAULTS: dict[str, dict[str, Any]] = {
+    "crawl_list": {
+        "--config-dir": CONFIG_DIR.relative_to(REPO_ROOT).as_posix(),
+        "--output-dir": WORK_ROOT.relative_to(REPO_ROOT).as_posix(),
+        "--timeout-ms": 30000,
+    },
+    "crawl_details": {"--config-dir": CONFIG_DIR.relative_to(REPO_ROOT).as_posix()},
+    "batch_processor": {"--config-dir": CONFIG_DIR.relative_to(REPO_ROOT).as_posix()},
+}
+
 
 def flags_meta(tool: str) -> dict[str, Any]:
-    return {
-        "ats/allowedFlags": [{"flag": flag, "kind": kind, "required": False} for flag, kind in TOOL_FLAGS[tool].items()]
-    }
+    entries: list[dict[str, Any]] = []
+    for flag, kind in TOOL_FLAGS[tool].items():
+        entry: dict[str, Any] = {"flag": flag, "kind": kind, "required": flag in REQUIRED[tool]}
+        if flag in DEFAULTS[tool]:
+            entry["default"] = DEFAULTS[tool][flag]
+        entries.append(entry)
+    return {"ats/allowedFlags": entries}
 
 
 Entries = list[dict[str, Any]]

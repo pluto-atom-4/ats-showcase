@@ -1,10 +1,14 @@
+import argparse
 import asyncio
+import importlib
 from pathlib import Path
 
 import pytest
 
 from ats_mcp import server
-from ats_mcp.tools import ALLOWED_BATCH, ALLOWED_CRAWL_LIST, ALLOWED_DETAILS
+from ats_mcp import tools as mcp_tools
+from ats_mcp.tools import ALLOWED_BATCH, ALLOWED_CRAWL_LIST, ALLOWED_DETAILS, BATCH_MODULE, DETAILS_MODULE, LIST_MODULE
+from ats_mcp.wrapper import _resolve_config_dir, resolve_work_dir
 from src.storage.assessment_store import AssessmentStore
 
 
@@ -115,7 +119,52 @@ def test_allowed_flags_meta_matches_allowed_tables() -> None:
         entries = (tools[name].meta or {})["ats/allowedFlags"]
         assert [e["flag"] for e in entries] == list(table.keys())
         assert [e["kind"] for e in entries] == list(table.values())
-        assert all(e["required"] is False for e in entries)
+        assert {e["flag"] for e in entries if e["required"]} == EXPECTED_REQUIRED[name]
+
+
+EXPECTED_REQUIRED: dict[str, set[str]] = {
+    "crawl_list": set(),
+    "crawl_details": {"--input", "--output"},
+    "batch_processor": set(),
+}
+
+
+def _cli_parser(monkeypatch: pytest.MonkeyPatch, module_name: str) -> argparse.ArgumentParser:
+    captured: dict[str, argparse.ArgumentParser] = {}
+
+    class _Captured(Exception):
+        pass
+
+    def _capture(self: argparse.ArgumentParser, *_args: object, **_kwargs: object) -> None:
+        captured["parser"] = self
+        raise _Captured
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", _capture)
+    with pytest.raises(_Captured):
+        importlib.import_module(module_name).main()
+    return captured["parser"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "module"),
+    [("crawl_list", LIST_MODULE), ("crawl_details", DETAILS_MODULE), ("batch_processor", BATCH_MODULE)],
+)
+def test_meta_required_and_flags_match_cli_argparse(monkeypatch: pytest.MonkeyPatch, tool: str, module: str) -> None:
+    parser = _cli_parser(monkeypatch, module)
+    cli_required = {opt for a in parser._actions if a.required for opt in a.option_strings}
+    cli_flags = {opt for a in parser._actions for opt in a.option_strings}
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    entries = (tools[tool].meta or {})["ats/allowedFlags"]
+
+    assert {e["flag"] for e in entries if e["required"]} == cli_required
+    assert {e["flag"] for e in entries} <= cli_flags
+
+
+def test_defaults_resolve_to_server_roots() -> None:
+    defaults = mcp_tools.DEFAULTS["crawl_list"]
+    assert _resolve_config_dir(defaults["--config-dir"]) == mcp_tools.CONFIG_DIR
+    assert resolve_work_dir(defaults["--output-dir"], mcp_tools.WORK_ROOT) == mcp_tools.WORK_ROOT
+    assert defaults["--timeout-ms"] == 30000
 
 
 def test_allowed_flags_meta_absent_on_query_and_stats_tools() -> None:
