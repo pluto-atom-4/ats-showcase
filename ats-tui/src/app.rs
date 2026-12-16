@@ -2149,12 +2149,12 @@ mod tests {
         for flag in &tui {
             assert!(server.contains(flag), "{flag} missing from server list");
         }
-        // Server-only flags the Enter path rejects; a new gap must update this list.
+        // Any server flag missing from the TUI would be silently unsendable.
         let server_only: Vec<&str> = server
             .iter()
             .copied()
             .filter(|flag| !tui.contains(flag))
             .collect();
-        assert_eq!(server_only, ["--output-dir", "--config-dir"]);
+        assert!(server_only.is_empty(), "server-only flags: {server_only:?}");
     }
 }
