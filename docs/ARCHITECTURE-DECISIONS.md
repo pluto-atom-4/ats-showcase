@@ -665,12 +665,35 @@ Claude has soft limits:
 
 ---
 
+## 7. MCP crawl_list: async job with polling
+
+### Decision
+
+When `crawl_list` runs all enabled companies (company omitted), it returns a job handle immediately. Clients poll `crawl_list_status(job_id)` until the job finishes. `crawl_list_cancel(job_id)` stops a running job. The single-company path is unchanged and stays synchronous.
+
+### Why
+
+The TUI waits up to 11 minutes on one tool call (TOOL_WAIT). A crawl of all enabled companies can run longer than that. MCP progress notifications alone do not extend the client-side wait, so a long all-company crawl times out on the client even while it is still working.
+
+Progress notifications (`Context.report_progress`) are deferred, not built. They are tracked in #1414.
+
+### Constraints
+
+- Overall cap of 1 hour per job.
+- At most 10 jobs kept at once.
+- Finished jobs expire 30 minutes after they finish.
+- Job state is in memory. A server restart loses all jobs.
+- `crawl_list_status` returns `ok=True` while a job is running. It returns `ok=False` only for job failure or an unknown `job_id`.
+
+---
+
 ## References
 
 - **Textual:** https://textual.textualize.io/
 - **Rich:** https://rich.readthedocs.io/
 - **Claude API:** https://docs.anthropic.com/
 - **GitHub Issue #89:** https://github.com/pluto-atom-4/ats-showcase/issues/89
+- **GitHub Issue #1411:** https://github.com/pluto-atom-4/ats-showcase/issues/1411
 
 ---
 
