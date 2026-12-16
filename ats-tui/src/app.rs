@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
+use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
@@ -206,6 +206,7 @@ pub struct App {
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
     pub layout: LayoutSection,
+    pub(crate) borders: Borders,
     pub visible: Vec<&'static str>,
     pub matcher: Box<dyn Matcher>,
     pub help_key: Chord,
@@ -241,6 +242,7 @@ impl Default for App {
             suggestions: None,
             floating: None,
             layout: LayoutSection::builtin(),
+            borders: Borders::default(),
             visible: PANES.iter().map(|pane| pane.id).collect(),
             help_key: Chord::DEFAULT_HELP,
             focus_keys: focus_table(&KeysConfig::default()),
@@ -268,6 +270,11 @@ impl App {
         leaf_ids(&layout.panes, &mut visible);
         self.visible = visible;
         self.layout = layout;
+        self
+    }
+
+    pub fn with_borders(mut self, borders: Borders) -> Self {
+        self.borders = borders;
         self
     }
 
@@ -2021,6 +2028,13 @@ mod tests {
     fn default_app_has_all_panes_visible() {
         let app = App::default();
         assert_eq!(app.visible, vec!["prompt", "response", "sessions"]);
+    }
+
+    #[test]
+    fn with_borders_sets_mode_and_defaults_to_lines() {
+        assert_eq!(App::default().borders, Borders::Lines);
+        let app = App::default().with_borders(Borders::Contrast);
+        assert_eq!(app.borders, Borders::Contrast);
     }
 
     #[test]

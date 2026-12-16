@@ -7,7 +7,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::app::{App, FloatingWindow, Focus, PANES, PROMPT_FOCUS};
-use crate::config::{Cell, Direction, LayoutSection, Node};
+use crate::config::{Borders, Cell, Direction, LayoutSection, Node};
 use crate::mcp_envelope::Envelope;
 
 const NARROW_WIDTH: u16 = 80;
@@ -20,7 +20,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
             continue;
         };
         let focused = app.focus == Focus(index);
-        let block = pane_block(pane.title, focused);
+        let block = pane_block(pane.title, focused, app.borders);
         let body = if pane.id == "response" {
             let inner = block.inner(*rect);
             let offset = tail_offset(&app.response, inner.width, inner.height);
@@ -253,13 +253,16 @@ fn suggestion_line(candidate: &str, highlights: &[usize], selected: bool) -> Lin
     Line::from(spans)
 }
 
-fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
+fn pane_block(title: &'static str, focused: bool, borders: Borders) -> Block<'static> {
     let style = if focused {
         Style::new().fg(Color::Yellow)
     } else {
         Style::default()
     };
-    Block::bordered().title(title).border_style(style)
+    match borders {
+        Borders::Lines => Block::bordered().title(title).border_style(style),
+        Borders::Contrast => Block::new().title(title).title_style(style),
+    }
 }
 
 #[cfg(test)]
@@ -493,6 +496,72 @@ panes = [
         assert_ne!(buffer[(prompt.x, prompt.y)].fg, Color::Yellow);
     }
 
+    const BORDER_GLYPHS: [&str; 6] = ["┌", "┐", "└", "┘", "│", "─"];
+
+    fn has_border_glyph(buffer: &Buffer) -> bool {
+        (0..buffer.area.height).any(|y| {
+            let row = row_text(buffer, y);
+            BORDER_GLYPHS.iter().any(|glyph| row.contains(glyph))
+        })
+    }
+
+    #[test]
+    fn contrast_mode_draws_no_border_glyphs() {
+        let app = App {
+            response: vec!["assessment line".to_string()],
+            ..App::default()
+        }
+        .with_borders(Borders::Contrast);
+        let buffer = render(&app, 120, 30);
+        assert!(!has_border_glyph(&buffer));
+        let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
+        assert!(all.contains("assessment line"));
+    }
+
+    #[test]
+    fn contrast_mode_marks_focused_title_yellow() {
+        let app = App {
+            focus: Focus(1),
+            ..App::default()
+        }
+        .with_borders(Borders::Contrast);
+        let buffer = render(&app, 120, 30);
+        let [prompt, response, _] = default_areas(120, 30);
+        assert_eq!(buffer[(response.x, response.y)].symbol(), "R");
+        assert_eq!(buffer[(response.x, response.y)].fg, Color::Yellow);
+        assert_eq!(buffer[(prompt.x, prompt.y)].symbol(), "P");
+        assert_ne!(buffer[(prompt.x, prompt.y)].fg, Color::Yellow);
+    }
+
+    #[test]
+    fn contrast_mode_keeps_title_row_clear_of_body() {
+        let app = App {
+            response: vec!["assessment line".to_string()],
+            ..App::default()
+        }
+        .with_borders(Borders::Contrast);
+        let buffer = render(&app, 120, 30);
+        let [_, response, _] = default_areas(120, 30);
+        assert!(!row_text(&buffer, response.y).contains("assessment"));
+        assert!(row_text(&buffer, response.y + 1).contains("assessment"));
+    }
+
+    #[test]
+    fn lines_mode_keeps_bordered_panes() {
+        let buffer = render(&App::default(), 120, 30);
+        assert!(has_border_glyph(&buffer));
+    }
+
+    #[test]
+    fn floating_overlay_keeps_border_in_contrast_mode() {
+        let mut app = App::default().with_borders(Borders::Contrast);
+        app.open_floating("Help", "some text");
+        let buffer = render(&app, 120, 30);
+        assert!(has_border_glyph(&buffer));
+        let overlay = floating_area(Rect::new(0, 0, 120, 30));
+        assert_eq!(buffer[(overlay.x, overlay.y)].symbol(), "┌");
+    }
+
     #[test]
     fn long_response_line_wraps_inside_narrow_pane() {
         let app = App {
@@ -502,7 +571,7 @@ panes = [
         let area = Rect::new(0, 0, 20, 6);
         let mut buffer = Buffer::empty(area);
         pane_body(&app, "response")
-            .block(pane_block("Response", false))
+            .block(pane_block("Response", false, Borders::Lines))
             .render(area, &mut buffer);
         let inner: String = (1..5).map(|y| row_text(&buffer, y)).collect();
         assert!(inner.contains("connection close"), "{inner}");
@@ -566,7 +635,7 @@ panes = [
         let area = Rect::new(0, 0, 20, 6);
         let mut buffer = Buffer::empty(area);
         pane_body(&app, "prompt")
-            .block(pane_block("Prompt", true))
+            .block(pane_block("Prompt", true, Borders::Lines))
             .render(area, &mut buffer);
         assert!(row_text(&buffer, 1).starts_with("│qu"));
         assert!(
@@ -584,7 +653,7 @@ panes = [
         let area = Rect::new(0, 0, 20, 3);
         let mut buffer = Buffer::empty(area);
         pane_body(&app, "prompt")
-            .block(pane_block("Prompt", false))
+            .block(pane_block("Prompt", false, Borders::Lines))
             .render(area, &mut buffer);
         assert!(row_text(&buffer, 1).starts_with("│qu"));
         assert!(!row_text(&buffer, 1).contains("query"));

@@ -159,6 +159,7 @@ fn main() -> io::Result<()> {
     });
     let matcher = build_matcher_with_startup(&config.suggest.matcher, &mut startup);
     let help_key = config.keys.help;
+    let borders = config.borders;
     let key_log = start_logging(&config.log, &repo_root());
     install_panic_hook();
     let runtime = Runtime::new()?;
@@ -174,6 +175,7 @@ fn main() -> io::Result<()> {
     .with_focus_keys(&config.keys)
     .with_show_python(config.log.level.eq_ignore_ascii_case("trace"))
     .with_layout(config.into_layout())
+    .with_borders(borders)
     .with_help_key(help_key)
     .with_key_log(key_log);
     app.push_startup(&startup);
