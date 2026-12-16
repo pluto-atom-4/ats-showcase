@@ -389,7 +389,7 @@ async def crawl_list(
 
 
 async def crawl_list_status(job_id: str) -> Envelope:
-    """Report a crawl_list job: partial progress while running, the full aggregate once it has finished."""
+    """Report a crawl_list job: aggregate so far, final once the job has finished."""
     out_dir = _JOB_OUT_DIRS.get(job_id)
     job = _REGISTRY.get(job_id)
     if out_dir is None or job is None:

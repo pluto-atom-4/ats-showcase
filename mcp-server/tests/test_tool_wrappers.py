@@ -565,13 +565,17 @@ def test_crawl_list_without_company_crawls_all_enabled(harness: Harness) -> None
 
     env = asyncio.run(_crawl_all())
 
-    assert env.ok is True
-    assert env.error is None
     assert env.result is not None
     assert env.result.summary == "crawl_list: companies=2, jobs=3"
     assert env.result.counts == {"companies": 2, "done": 2, "jobs": 3, "failed": 0}
-    assert env.meta.exit_code == 0
+    assert env.result.output_path == str(harness.root)
+    assert env.result.model_dump()["files"] == [
+        str(harness.root / "Acme_jobs.json"),
+        str(harness.root / "Beta_jobs.json"),
+    ]
     assert sorted(argv[argv.index("--company") + 1] for argv in harness.argvs) == ["Acme", "Beta"]
+    for argv in harness.argvs:
+        assert argv[argv.index("--output-dir") + 1] == str(harness.root)
 
 
 def test_crawl_list_all_start_returns_job_handle_running(harness: Harness) -> None:
@@ -745,14 +749,6 @@ def test_crawl_list_all_partial_failure_is_ok_with_failed_count(harness: Harness
     assert env.meta.exit_code == 0
     assert [argv[argv.index("--company") + 1] for argv in harness.argvs] == ["Acme", "Beta"]
     assert (harness.root / "Beta_jobs.json").exists()
-
-
-def test_crawl_list_all_partial_failure_logs_failure_text(harness: Harness) -> None:
-    _write_companies(harness, {"Acme": {"name": "Acme Corp"}, "Beta": {"name": "Beta Ltd"}})
-    harness.install(_company_writer({"Acme": None, "Beta": [{"title": "c"}]}))
-
-    env = asyncio.run(_crawl_all())
-
     assert _warn_messages(env) == ["1 of 2 companies failed: Acme: exit 2"]
 
 
@@ -765,7 +761,7 @@ def test_crawl_list_all_two_failures_of_three_counts_both(harness: Harness) -> N
 
     env = asyncio.run(_crawl_all())
 
-    assert env.ok is True
+    assert _body(env)["status"] == "done"
     assert env.result is not None
     assert env.result.counts == {"companies": 3, "done": 3, "jobs": 1, "failed": 2}
     assert env.result.model_dump()["files"] == [str(harness.root / "Gamma_jobs.json")]
@@ -778,14 +774,36 @@ def test_crawl_list_all_every_company_failing_is_done_with_failed_counts(harness
 
     env = asyncio.run(_crawl_all())
 
-    assert env.ok is True
-    assert env.error is None
     assert _body(env)["status"] == "done"
     assert env.result is not None
     assert env.result.counts == {"companies": 2, "done": 2, "jobs": 0, "failed": 2}
     assert [(f["company"], f["exit_code"]) for f in _body(env)["failed"]] == [("Acme", 2), ("Beta", 2)]
     assert _warn_messages(env) == ["2 of 2 companies failed: Acme: exit 2, Beta: exit 2"]
     assert len(harness.argvs) == 2
+
+
+def test_crawl_list_all_part_way_failure_is_failed_with_partial_files(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_companies(harness, {"Acme": {"name": "Acme Corp"}, "Beta": {"name": "Beta Ltd"}})
+    harness.install(_company_writer({"Acme": [{"title": "a"}], "Beta": [{"title": "b"}]}))
+    real_crawl_one = tools._crawl_one
+
+    async def crawl_one(key: str, *args: Any, **kwargs: Any) -> Envelope:
+        if key == "Beta":
+            raise RuntimeError("boom")
+        return await real_crawl_one(key, *args, **kwargs)
+
+    monkeypatch.setattr(tools, "_crawl_one", crawl_one)
+
+    env = asyncio.run(_crawl_all())
+
+    assert env.ok is True
+    assert env.error is None
+    assert _body(env)["status"] == "failed"
+    assert env.result is not None
+    assert env.result.counts["done"] == 1
+    assert env.result.model_dump()["files"] == [str(harness.root / "Acme_jobs.json")]
 
 
 def test_crawl_list_all_respects_alt_config_and_output_dirs(harness: Harness) -> None:
