@@ -61,6 +61,8 @@ pub fn parse_envelope(text: &str) -> Result<Envelope, String> {
     serde_json::from_value(value).map_err(|e| format!("invalid envelope: {e}"))
 }
 
+// Reached only through JobResult's derive, which is dead outside tests until #1407.
+#[allow(dead_code)]
 fn null_as_empty<'de, D>(deserializer: D) -> Result<Vec<Value>, D::Error>
 where
     D: serde::Deserializer<'de>,
