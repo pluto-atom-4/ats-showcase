@@ -2248,6 +2248,7 @@ mod tests {
             "--timeout-ms",
             "--output-dir",
             "--config-dir",
+            "--force",
         ]
     }
 
@@ -2259,6 +2260,7 @@ mod tests {
             ("--timeout-ms", "int"),
             ("--output-dir", "output_dir"),
             ("--config-dir", "str"),
+            ("--force", "bool"),
         ]
         .iter()
         .map(|(flag, kind)| json!({"flag": flag, "kind": kind, "required": false}))
