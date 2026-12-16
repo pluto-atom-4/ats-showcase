@@ -75,16 +75,20 @@ class JobRegistry:
             job.done += 1
 
         try:
-            await asyncio.wait_for(work(record), timeout=self._timeout_s)
+            await asyncio.wait_for(self._guard(job, work, record), timeout=self._timeout_s)
         except TimeoutError:
             self._finish(job, "failed", f"timeout after {self._timeout_s:g}s")
         except asyncio.CancelledError:
             self._finish(job, "cancelled")
             raise
-        except Exception as exc:
-            self._finish(job, "failed", repr(exc))
         else:
             self._finish(job, "done")
+
+    async def _guard(self, job: JobState, work: Work, record: Recorder) -> None:
+        try:
+            await work(record)
+        except Exception as exc:
+            self._finish(job, "failed", repr(exc))
 
     def _finish(self, job: JobState, status: JobStatus, reason: str | None = None) -> None:
         if job.status != "running":

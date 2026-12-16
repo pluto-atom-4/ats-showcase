@@ -97,6 +97,23 @@ def test_failure_records_reason() -> None:
     asyncio.run(main())
 
 
+def test_inner_timeout_error_is_reported_as_failure_not_overall_timeout() -> None:
+    async def work(record: Recorder) -> None:
+        record("partial")
+        raise TimeoutError("upstream http timeout")
+
+    async def main() -> None:
+        registry = JobRegistry(clock=FakeClock())
+        job_id = registry.start(2, work)
+        job = await _settle(registry, job_id)
+        assert job.status == "failed"
+        assert job.reason is not None and "upstream http timeout" in job.reason
+        assert "timeout after" not in job.reason
+        assert job.results == ["partial"]
+
+    asyncio.run(main())
+
+
 def test_timeout_marks_failed_and_keeps_partial_results() -> None:
     async def main() -> None:
         registry = JobRegistry(clock=FakeClock(), timeout_s=0.05)
@@ -170,6 +187,8 @@ def test_cap_raises_when_all_retained_jobs_are_running() -> None:
         for job_id in running_ids:
             assert registry.get(job_id) is not None
             assert registry.cancel(job_id)
+            job = await _settle(registry, job_id)
+            assert job.status == "cancelled"
 
     asyncio.run(main())
 
