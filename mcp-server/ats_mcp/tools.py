@@ -1,9 +1,10 @@
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ats_mcp.envelope import Envelope, ErrorInfo, Meta, Result
+from ats_mcp.envelope import Envelope, ErrorInfo, LogRecord, Meta, Result
 from ats_mcp.wrapper import (
     DEFAULT_WORK_ROOT,
     REPO_ROOT,
@@ -251,11 +252,11 @@ def _aggregate_crawl(out_dir: str, runs: list[tuple[str, Envelope]]) -> Envelope
     for key, env in runs:
         if env.error is not None:
             failed.append((key, env.error, env.meta.exit_code))
-    if failed:
+    detail = ", ".join(
+        f"{key}: exit {exit_code}" if exit_code else f"{key}: {error.code}" for key, error, exit_code in failed
+    )
+    if failed and len(failed) == len(runs):
         _, first_error, first_exit = failed[0]
-        detail = ", ".join(
-            f"{key}: exit {exit_code}" if exit_code else f"{key}: {error.code}" for key, error, exit_code in failed
-        )
         message = f"{len(failed)} of {len(runs)} companies failed: {detail}"
         return Envelope(
             tool="crawl_list",
@@ -265,10 +266,20 @@ def _aggregate_crawl(out_dir: str, runs: list[tuple[str, Envelope]]) -> Envelope
             log=log,
             meta=Meta(duration_ms=duration, exit_code=first_exit),
         )
+    if failed:
+        log.append(
+            LogRecord(
+                ts=datetime.now(UTC),
+                level="warn",
+                target="mcp::server",
+                message=f"{len(failed)} of {len(runs)} companies failed: {detail}",
+            )
+        )
+    succeeded = [key for key, env in runs if env.error is None]
     jobs = sum(env.result.counts.get("jobs", 0) for _, env in runs if env.result is not None)
-    files = [str(Path(out_dir) / f"{key}_jobs.json") for key, _ in runs]
+    files = [str(Path(out_dir) / f"{key}_jobs.json") for key in succeeded]
     files = [path for path in files if Path(path).exists()]
-    counts = {"companies": len(runs), "jobs": jobs, "failed": 0}
+    counts = {"companies": len(runs), "jobs": jobs, "failed": len(failed)}
     result = Result.model_validate(
         {
             "summary": f"crawl_list: companies={len(runs)}, jobs={jobs}",
