@@ -683,12 +683,11 @@ Project Root
 │   │   ├── issue-19-poc-crawl.md
 │   │   ├── issue-22-mock-parsing-fix.md
 │   │   └── issue-<N>-<kebab-case-title>.md  (NEW ISSUES - before implementation)
-│   ├── dev-note/                        (Issue reference docs - Phase 2-3)
-│   │   ├── issue-19-poc-evaluation-guide.md
-│   │   ├── issue-19-success-criteria.md
-│   │   ├── issue-23-copilot-structure-analysis.md
-│   │   └── issue-<N>-<kebab-case-title>.md  (NEW INSIGHTS - discovered during implementation)
-│   └── ARCHITECTURE-DECISIONS.md
+│   └── dev-note/                        (Issue reference docs - Phase 2-3)
+│       ├── issue-19-poc-evaluation-guide.md
+│       ├── issue-19-success-criteria.md
+│       ├── issue-23-copilot-structure-analysis.md
+│       └── issue-<N>-<kebab-case-title>.md  (NEW INSIGHTS - discovered during implementation)
 ├── CLAUDE.md                            (Claude Code long-form guidance)
 └── src/
     └── (Implementation files)
