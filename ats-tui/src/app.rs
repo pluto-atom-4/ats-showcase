@@ -6,7 +6,7 @@ use crate::config::{Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::suggest;
-use crate::tool_catalog::{ParamHint, ToolCatalog};
+use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
 
 const USAGE_HINT: &str =
@@ -144,7 +144,7 @@ fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
 /batch_processor\n\
 Keys:\n\
 Enter submit (prompt focused)\n\
-Tab accept suggestion (list open)\n\
+Tab accept suggestion (list open) or flag hint\n\
 {focus} focus prompt/response/sessions\n\
 {} this help\n\
 Alt+q quit\n\
@@ -286,6 +286,9 @@ impl App {
             KeyCode::Char('q') if alt => self.should_quit = true,
             KeyCode::Enter if self.focus == PROMPT_FOCUS && !self.busy => self.submit(),
             KeyCode::Tab if self.suggestions.is_some() => self.accept_suggestion(),
+            KeyCode::Tab if self.focus == PROMPT_FOCUS && self.flag_hint().is_some() => {
+                self.accept_flag_hint()
+            }
             KeyCode::Esc if self.suggestions.is_some() => self.suggestions = None,
             KeyCode::Up if self.suggestions.is_some() => self.move_selection(-1),
             KeyCode::Down if self.suggestions.is_some() => self.move_selection(1),
@@ -368,20 +371,44 @@ impl App {
         self.catalog = catalog;
     }
 
-    /// The next parameter of the typed command, shown only after a trailing space.
+    /// The next positional parameter after a trailing space, else a flag hint for the typed command.
     pub fn param_hint(&self) -> Option<&ParamHint> {
-        if !self.prompt.ends_with(char::is_whitespace) {
+        if self.prompt.ends_with(char::is_whitespace) {
+            if let Some((tool, args)) = self.split_command() {
+                if let Some(hint) = self.catalog.params(tool).get(args.len()) {
+                    return Some(hint);
+                }
+            }
+        }
+        self.flag_hint()
+    }
+
+    fn flag_hint(&self) -> Option<&ParamHint> {
+        let (tool, args) = self.split_command()?;
+        let trailing = self.prompt.ends_with(char::is_whitespace);
+        let (done, prefix) = match args.split_last() {
+            Some((last, rest)) if !trailing && last.starts_with('-') => (rest, *last),
+            _ if trailing => (args.as_slice(), ""),
+            _ => return None,
+        };
+        let flags = self.catalog.flags(tool);
+        if flags.is_empty() || value_pending(flags, done) {
             return None;
         }
+        self.catalog
+            .flag_params(tool)
+            .iter()
+            .find(|hint| hint.name.starts_with(prefix) && !done.contains(&hint.name.as_str()))
+    }
+
+    fn split_command(&self) -> Option<(&'static str, Vec<&str>)> {
         let mut words = self
             .prompt
             .trim_start()
             .strip_prefix('/')?
             .split_whitespace();
-        let word = words.next()?.to_ascii_lowercase();
-        let completed = words.count();
-        let tool = tool_for_word(&word)?;
-        self.catalog.params(tool).get(completed)
+        let tool = tool_for_word(&words.next()?.to_ascii_lowercase())?;
+        Some((tool, words.collect()))
     }
 
     /// Recomputes the suggestion list from the prompt minus a leading `/`; an empty word or no match hides it.
@@ -427,6 +454,20 @@ impl App {
                 self.cursor = self.prompt_len();
             }
         }
+    }
+
+    fn accept_flag_hint(&mut self) {
+        let Some(flag) = self.flag_hint().map(|hint| hint.name.clone()) else {
+            return;
+        };
+        let head = match self.prompt.split_whitespace().last() {
+            Some(last) if !self.prompt.ends_with(char::is_whitespace) => {
+                self.prompt.strip_suffix(last).unwrap_or(&self.prompt)
+            }
+            _ => &self.prompt,
+        };
+        self.prompt = format!("{head}{flag} ");
+        self.cursor = self.prompt_len();
     }
 
     /// Takes the command queued by Enter so the caller can run it.
@@ -534,6 +575,18 @@ impl App {
     fn submit_count(&self, key: &str) -> u32 {
         self.submit_counts.get(key).copied().unwrap_or(0)
     }
+}
+
+fn value_pending(flags: &[FlagHint], tokens: &[&str]) -> bool {
+    let mut pending = false;
+    for token in tokens {
+        if pending {
+            pending = false;
+        } else if let Some(flag) = flags.iter().find(|flag| flag.flag == *token) {
+            pending = flag.kind != "bool";
+        }
+    }
+    pending
 }
 
 fn tool_name(command: &Command) -> Option<&'static str> {
@@ -1962,5 +2015,142 @@ mod tests {
     fn empty_catalog_gives_no_hint() {
         let app = hint_app("/query ", ToolCatalog::default());
         assert_eq!(hint_name(&app), None);
+    }
+
+    // Mirrors the server's `ats/allowedFlags` for crawl_list in mcp-server/ats_mcp/tools.py.
+    fn server_crawl_list_flags() -> Vec<&'static str> {
+        vec![
+            "--company",
+            "--headless",
+            "--no-headless",
+            "--timeout-ms",
+            "--output-dir",
+            "--config-dir",
+        ]
+    }
+
+    fn crawl_catalog() -> ToolCatalog {
+        let flags: Vec<serde_json::Value> = [
+            ("--company", "str"),
+            ("--headless", "bool"),
+            ("--no-headless", "bool"),
+            ("--timeout-ms", "int"),
+            ("--output-dir", "output_dir"),
+            ("--config-dir", "str"),
+        ]
+        .iter()
+        .map(|(flag, kind)| json!({"flag": flag, "kind": kind, "required": false}))
+        .collect();
+        let mut tool = hint_tool("crawl_list", json!({"type": "object", "properties": {}}));
+        let serde_json::Value::Object(meta) = json!({"ats/allowedFlags": flags}) else {
+            panic!("meta must be an object");
+        };
+        tool.meta = Some(rmcp::model::MetaObject(meta));
+        ToolCatalog::from_tools(&[tool, hint_tool("query", json!({"type": "object"}))])
+    }
+
+    fn flag_hint_name(app: &App) -> Option<&str> {
+        hint_name(app).filter(|name| name.starts_with('-'))
+    }
+
+    #[test]
+    fn dash_after_crawl_list_offers_flags() {
+        let app = hint_app("/crawl_list -", crawl_catalog());
+        assert_eq!(flag_hint_name(&app), Some("--company"));
+    }
+
+    #[test]
+    fn trailing_space_after_crawl_list_offers_first_flag() {
+        let app = hint_app("/crawl_list ", crawl_catalog());
+        assert_eq!(hint_name(&app), Some("--company"));
+    }
+
+    #[test]
+    fn flag_prefix_filters_hints() {
+        assert_eq!(
+            flag_hint_name(&hint_app("/crawl_list --co", crawl_catalog())),
+            Some("--company")
+        );
+        assert_eq!(
+            flag_hint_name(&hint_app("/crawl_list --no", crawl_catalog())),
+            Some("--no-headless")
+        );
+    }
+
+    #[test]
+    fn double_dash_offers_flags() {
+        let app = hint_app("/crawl_list --", crawl_catalog());
+        assert_eq!(flag_hint_name(&app), Some("--company"));
+    }
+
+    #[test]
+    fn value_position_after_value_flag_gives_no_hint() {
+        let app = hint_app("/crawl_list --company ", crawl_catalog());
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn value_after_value_flag_resumes_flag_hints() {
+        let app = hint_app("/crawl_list --company acme ", crawl_catalog());
+        assert_eq!(flag_hint_name(&app), Some("--headless"));
+    }
+
+    #[test]
+    fn used_flags_are_not_offered_again() {
+        let app = hint_app("/crawl_list --company acme --headless ", crawl_catalog());
+        assert_eq!(flag_hint_name(&app), Some("--no-headless"));
+    }
+
+    #[test]
+    fn no_flag_hint_without_space_before_dash() {
+        let app = hint_app("/crawl_list-", crawl_catalog());
+        assert_eq!(hint_name(&app), None);
+    }
+
+    #[test]
+    fn unknown_tool_gives_no_flag_hint() {
+        assert_eq!(hint_name(&hint_app("/bogus -", crawl_catalog())), None);
+        assert_eq!(hint_name(&hint_app("/query -", crawl_catalog())), None);
+    }
+
+    #[test]
+    fn tab_completes_flag_hint_into_prompt() {
+        let mut app = hint_app("/crawl_list --co", crawl_catalog());
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/crawl_list --company ");
+        assert_eq!(app.cursor, app.prompt.chars().count());
+    }
+
+    #[test]
+    fn tab_after_trailing_space_inserts_first_flag() {
+        let mut app = hint_app("/crawl_list ", crawl_catalog());
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/crawl_list --company ");
+    }
+
+    #[test]
+    fn tab_without_flag_hint_keeps_prompt() {
+        let mut app = hint_app("/crawl_list --company ", crawl_catalog());
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/crawl_list --company ");
+    }
+
+    #[test]
+    fn crawl_list_flags_match_server_allowed_flags() {
+        let server = server_crawl_list_flags();
+        let tui: Vec<&str> = crate::CRAWL_LIST_FLAGS
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect();
+        for flag in &tui {
+            assert!(server.contains(flag), "{flag} missing from server list");
+        }
+        // Any server flag missing from the TUI would be silently unsendable.
+        let server_only: Vec<&str> = server
+            .iter()
+            .copied()
+            .filter(|flag| !tui.contains(flag))
+            .collect();
+        assert!(server_only.is_empty(), "server-only flags: {server_only:?}");
     }
 }
