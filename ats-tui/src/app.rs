@@ -383,7 +383,6 @@ impl App {
         self.flag_hint()
     }
 
-    /// Flag hint for `/<tool> ...` after a trailing space, or for a last token starting with `-`.
     fn flag_hint(&self) -> Option<&ParamHint> {
         let (tool, args) = self.split_command()?;
         let trailing = self.prompt.ends_with(char::is_whitespace);
@@ -402,7 +401,6 @@ impl App {
             .find(|hint| hint.name.starts_with(prefix) && !done.contains(&hint.name.as_str()))
     }
 
-    /// Tool and argument tokens of a `/<tool> ...` prompt.
     fn split_command(&self) -> Option<(&'static str, Vec<&str>)> {
         let mut words = self
             .prompt
@@ -458,7 +456,6 @@ impl App {
         }
     }
 
-    /// Replaces the partial flag token with the hinted flag and leaves a space for its value.
     fn accept_flag_hint(&mut self) {
         let Some(flag) = self.flag_hint().map(|hint| hint.name.clone()) else {
             return;
@@ -580,7 +577,6 @@ impl App {
     }
 }
 
-/// True when the last token is a value-taking flag still waiting for its value.
 fn value_pending(flags: &[FlagHint], tokens: &[&str]) -> bool {
     let mut pending = false;
     for token in tokens {
