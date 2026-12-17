@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
+use crate::history::PromptHistory;
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{Matcher, NucleoMatcher};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
@@ -218,6 +219,8 @@ pub struct App {
     pub(crate) catalog: ToolCatalog,
     // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
     pub(crate) history: Vec<String>,
+    pub(crate) prompt_history: PromptHistory,
+    pub(crate) prompt_history_warned: bool,
     pub(crate) submit_counts: HashMap<String, u32>,
     pub crawl_job: Option<String>,
     pub polling: bool,
@@ -253,6 +256,8 @@ impl Default for App {
             show_python: false,
             catalog: ToolCatalog::default(),
             history: Vec::new(),
+            prompt_history: PromptHistory::in_memory(),
+            prompt_history_warned: false,
             submit_counts: HashMap::new(),
             crawl_job: None,
             polling: false,
@@ -292,6 +297,11 @@ impl App {
 
     pub fn with_focus_keys(mut self, keys: &KeysConfig) -> Self {
         self.focus_keys = focus_table(keys);
+        self
+    }
+
+    pub fn with_prompt_history(mut self, prompt_history: PromptHistory) -> Self {
+        self.prompt_history = prompt_history;
         self
     }
 
@@ -723,6 +733,7 @@ impl App {
         self.cursor = 0;
         self.suggestions = None;
         self.response.push(format!("> {line}"));
+        self.save_prompt(&line);
         let command = match self.check_command(parse_command(&line)) {
             Ok(command) => command,
             Err(reply) => {
@@ -754,6 +765,16 @@ impl App {
         // Stable sort keeps fixed words ahead of history on equal counts.
         candidates.sort_by_key(|candidate| std::cmp::Reverse(self.submit_count(candidate)));
         self.candidates = candidates;
+    }
+
+    fn save_prompt(&mut self, line: &str) {
+        if let Err(e) = self.prompt_history.add(line) {
+            if !self.prompt_history_warned {
+                self.prompt_history_warned = true;
+                self.response
+                    .push(format!("warning: could not save prompt history: {e}"));
+            }
+        }
     }
 
     fn record_submission(&mut self, line: &str) {
@@ -1601,6 +1622,48 @@ mod tests {
             .map(|m| app.candidates[m.index].as_str())
             .collect();
         assert!(words.contains(&"query python"), "{words:?}");
+    }
+
+    fn scratch_history_path(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ats-tui-app-history-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create scratch dir");
+        dir.join("ats-tui.history")
+    }
+
+    #[test]
+    fn submitted_lines_are_persisted_trimmed_and_blank_skipped() {
+        let path = scratch_history_path("persist");
+        let (history, _) = PromptHistory::load(&path);
+        let mut app = App::default().with_prompt_history(history);
+        submit_line(&mut app, "  /query python  ");
+        submit_line(&mut app, "   ");
+        submit_line(&mut app, "stats");
+        let (reloaded, warning) = PromptHistory::load(&path);
+        assert!(warning.is_none());
+        assert_eq!(reloaded.recent(10), vec!["stats", "/query python"]);
+    }
+
+    #[test]
+    fn failed_history_write_warns_once_and_keeps_session() {
+        let path = scratch_history_path("write-fail")
+            .parent()
+            .expect("scratch parent")
+            .join("no-such-dir")
+            .join("ats-tui.history");
+        let (history, _) = PromptHistory::load(&path);
+        let mut app = App::default().with_prompt_history(history);
+        submit_line(&mut app, "stats");
+        submit_line(&mut app, "query python");
+        let warnings = app
+            .response
+            .iter()
+            .filter(|line| line.starts_with("warning: could not save prompt history"))
+            .count();
+        assert_eq!(warnings, 1);
+        assert!(!app.should_quit);
+        assert!(app.response.iter().any(|line| line == "> query python"));
     }
 
     #[test]

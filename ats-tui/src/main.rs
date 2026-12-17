@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod history;
 mod keylog;
 mod matcher;
 mod mcp_client;
@@ -21,6 +22,7 @@ use app::{
     TOOL_CRAWL_LIST_CANCEL, TOOL_CRAWL_LIST_STATUS, TOOL_QUERY, TOOL_STATS,
 };
 use crossterm::event::{self, Event};
+use history::PromptHistory;
 use log::LevelFilter;
 use matcher::Matcher;
 use mcp_client::McpClient;
@@ -162,6 +164,8 @@ fn main() -> io::Result<()> {
         std::process::exit(2);
     });
     let matcher = build_matcher_with_startup(&config.suggest.matcher, &mut startup);
+    let (prompt_history, history_warning) = PromptHistory::load(&root.join("ats-tui.history"));
+    startup.extend(history_warning);
     let help_key = config.keys.help;
     let borders = config.borders;
     let key_log = start_logging(&config.log, &root);
@@ -181,7 +185,8 @@ fn main() -> io::Result<()> {
     .with_layout(config.into_layout())
     .with_borders(borders)
     .with_help_key(help_key)
-    .with_key_log(key_log);
+    .with_key_log(key_log)
+    .with_prompt_history(prompt_history);
     app.push_startup(&startup);
     let client = start_server(&runtime, &mut app, &log_level, &root).map(Arc::new);
     let mut calls = Calls::new();
