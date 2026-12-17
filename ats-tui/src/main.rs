@@ -186,7 +186,8 @@ fn main() -> io::Result<()> {
     .with_borders(borders)
     .with_help_key(help_key)
     .with_key_log(key_log)
-    .with_prompt_history(prompt_history);
+    .with_prompt_history(prompt_history)
+    .with_prefilled_prompt();
     app.push_startup(&startup);
     let client = start_server(&runtime, &mut app, &log_level, &root).map(Arc::new);
     let mut calls = Calls::new();

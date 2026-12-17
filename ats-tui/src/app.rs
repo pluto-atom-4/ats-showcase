@@ -16,6 +16,7 @@ use serde_json::Value;
 const USAGE_HINT: &str = "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
 const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
 const WAITING_HINT: &str = "[waiting...]";
+const NO_HISTORY_HINT: &str = "No previous prompt in history.";
 const FLOATING_PAGE: i16 = 10;
 const COMMAND_WORDS: [&str; 7] = [
     "stats",
@@ -302,6 +303,18 @@ impl App {
 
     pub fn with_prompt_history(mut self, prompt_history: PromptHistory) -> Self {
         self.prompt_history = prompt_history;
+        self
+    }
+
+    /// Fills the prompt with the newest saved entry, or hints when there is none.
+    pub fn with_prefilled_prompt(mut self) -> Self {
+        match self.prompt_history.latest().map(str::to_owned) {
+            Some(last) => {
+                self.cursor = last.chars().count();
+                self.prompt = last;
+            }
+            None => self.response.push(NO_HISTORY_HINT.to_owned()),
+        }
         self
     }
 
@@ -1643,6 +1656,92 @@ mod tests {
         let (reloaded, warning) = PromptHistory::load(&path);
         assert!(warning.is_none());
         assert_eq!(reloaded.recent(10), vec!["stats", "/query python"]);
+    }
+
+    #[test]
+    fn prefill_uses_newest_saved_prompt_with_cursor_at_end() {
+        let path = scratch_history_path("prefill-newest");
+        let (mut history, _) = PromptHistory::load(&path);
+        history.add("a").expect("add");
+        history.add("b").expect("add");
+        let app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        assert_eq!(app.prompt, "b");
+        assert_eq!(app.cursor, 1);
+        assert!(app.response.is_empty());
+    }
+
+    #[test]
+    fn prefill_cursor_counts_chars_not_bytes() {
+        let mut history = PromptHistory::in_memory();
+        history.add("héllo").expect("add");
+        let app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        assert_eq!(app.prompt, "héllo");
+        assert_eq!(app.cursor, 5);
+    }
+
+    #[test]
+    fn prefill_with_empty_history_leaves_prompt_and_shows_hint() {
+        let app = App::default()
+            .with_prompt_history(PromptHistory::in_memory())
+            .with_prefilled_prompt();
+        assert!(app.prompt.is_empty());
+        assert_eq!(app.cursor, 0);
+        assert_eq!(app.response, vec![NO_HISTORY_HINT.to_owned()]);
+    }
+
+    #[test]
+    fn prefill_works_without_a_history_path() {
+        let mut history = PromptHistory::in_memory();
+        history.add("stats").expect("add");
+        let app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        assert_eq!(app.prompt, "stats");
+    }
+
+    #[test]
+    fn prefill_happens_after_startup_messages() {
+        let mut history = PromptHistory::in_memory();
+        history.add("stats").expect("add");
+        let mut app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        app.push_startup(&["prompt history: skipped 1 corrupt line(s)".to_owned()]);
+        assert_eq!(app.prompt, "stats");
+        assert_eq!(app.response.len(), 1);
+    }
+
+    #[test]
+    fn prefill_keeps_suggestions_unset() {
+        let mut history = PromptHistory::in_memory();
+        history.add("/query python").expect("add");
+        let app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn prefill_then_submit_keeps_history_without_duplicate() {
+        let mut history = PromptHistory::in_memory();
+        history.add("stats").expect("add");
+        history.add("/query python").expect("add");
+        let mut app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        app.handle_key(press(KeyCode::Enter));
+        app.busy = false;
+        app.take_pending();
+        assert!(app.prompt.is_empty());
+        assert_eq!(app.prompt_history.latest(), Some("/query python"));
+        assert_eq!(
+            app.prompt_history.recent(10),
+            vec!["/query python", "stats"]
+        );
     }
 
     #[test]
