@@ -220,23 +220,28 @@ fn prompt_body(app: &App) -> Paragraph<'_> {
     Paragraph::new(lines)
 }
 
+const PROMPT_MARKER: &str = "\u{276f} ";
+
 // Char index, not byte: the cursor cell is the char under it, or a reversed space at the end.
 fn input_line(app: &App) -> Line<'_> {
+    let mut spans = vec![Span::raw(PROMPT_MARKER)];
     if app.focus != PROMPT_FOCUS {
-        return Line::from(app.prompt.as_str());
+        spans.push(Span::raw(app.prompt.as_str()));
+        return Line::from(spans);
     }
     let before: String = app.prompt.chars().take(app.cursor).collect();
     let mut rest = app.prompt.chars().skip(app.cursor);
     let under = rest.next().unwrap_or(' ');
     let after: String = rest.collect();
-    Line::from(vec![
+    spans.extend([
         Span::raw(before),
         Span::styled(
             under.to_string(),
             Style::new().add_modifier(Modifier::REVERSED),
         ),
         Span::raw(after),
-    ])
+    ]);
+    Line::from(spans)
 }
 
 fn suggestion_line(candidate: &str, highlights: &[usize], selected: bool) -> Line<'static> {
@@ -637,7 +642,7 @@ panes = [
         pane_body(&app, "prompt")
             .block(pane_block("Prompt", true, Borders::Lines))
             .render(area, &mut buffer);
-        assert!(row_text(&buffer, 1).starts_with("│qu"));
+        assert!(row_text(&buffer, 1).starts_with("│❯ qu"));
         assert!(
             row_text(&buffer, 2).contains("> query"),
             "{}",
@@ -655,7 +660,7 @@ panes = [
         pane_body(&app, "prompt")
             .block(pane_block("Prompt", false, Borders::Lines))
             .render(area, &mut buffer);
-        assert!(row_text(&buffer, 1).starts_with("│qu"));
+        assert!(row_text(&buffer, 1).starts_with("│❯ qu"));
         assert!(!row_text(&buffer, 1).contains("query"));
         assert!(!row_text(&buffer, 2).contains("query"));
     }
@@ -721,10 +726,10 @@ panes = [
         let app = prompt_app_with_cursor("qu", 1, Focus(0));
         let buffer = render(&app, 120, 30);
         let [prompt, _, _] = default_areas(120, 30);
-        let cell = &buffer[(prompt.x + 2, prompt.y + 1)];
+        let cell = &buffer[(prompt.x + 4, prompt.y + 1)];
         assert_eq!(cell.symbol(), "u");
         assert!(cell.modifier.contains(Modifier::REVERSED));
-        assert!(!buffer[(prompt.x + 1, prompt.y + 1)]
+        assert!(!buffer[(prompt.x + 3, prompt.y + 1)]
             .modifier
             .contains(Modifier::REVERSED));
     }
@@ -734,7 +739,7 @@ panes = [
         let app = prompt_app_with_cursor("qu", 2, Focus(0));
         let buffer = render(&app, 120, 30);
         let [prompt, _, _] = default_areas(120, 30);
-        let cell = &buffer[(prompt.x + 3, prompt.y + 1)];
+        let cell = &buffer[(prompt.x + 5, prompt.y + 1)];
         assert_eq!(cell.symbol(), " ");
         assert!(cell.modifier.contains(Modifier::REVERSED));
     }
@@ -744,9 +749,18 @@ panes = [
         let app = prompt_app_with_cursor("qu", 1, Focus(1));
         let buffer = render(&app, 120, 30);
         let [prompt, _, _] = default_areas(120, 30);
-        assert!(!buffer[(prompt.x + 2, prompt.y + 1)]
+        assert!(!buffer[(prompt.x + 4, prompt.y + 1)]
             .modifier
             .contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn input_row_starts_with_marker_focused_and_unfocused() {
+        for focus in [Focus(0), Focus(1)] {
+            let app = prompt_app_with_cursor("qu", 0, focus);
+            let (row, _, _) = prompt_input_row(&app);
+            assert!(row.contains("\u{276f} qu"), "{row}");
+        }
     }
 
     #[test]
