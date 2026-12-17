@@ -1660,8 +1660,7 @@ mod tests {
 
     #[test]
     fn prefill_uses_newest_saved_prompt_with_cursor_at_end() {
-        let path = scratch_history_path("prefill-newest");
-        let (mut history, _) = PromptHistory::load(&path);
+        let mut history = PromptHistory::in_memory();
         history.add("a").expect("add");
         history.add("b").expect("add");
         let app = App::default()
@@ -1691,16 +1690,6 @@ mod tests {
         assert!(app.prompt.is_empty());
         assert_eq!(app.cursor, 0);
         assert_eq!(app.response, vec![NO_HISTORY_HINT.to_owned()]);
-    }
-
-    #[test]
-    fn prefill_works_without_a_history_path() {
-        let mut history = PromptHistory::in_memory();
-        history.add("stats").expect("add");
-        let app = App::default()
-            .with_prompt_history(history)
-            .with_prefilled_prompt();
-        assert_eq!(app.prompt, "stats");
     }
 
     #[test]
