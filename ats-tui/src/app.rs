@@ -735,6 +735,8 @@ impl App {
                     if finished && (stored || tool == TOOL_CRAWL_LIST) {
                         finished_crawl = self.crawl_started.take();
                     }
+                } else if tool == TOOL_CRAWL_LIST && env.ok && !self.polling {
+                    finished_crawl = self.crawl_started.take();
                 }
                 let lines = render_envelope(&env, self.show_python);
                 self.response.extend(lines.iter().map(ToString::to_string));
