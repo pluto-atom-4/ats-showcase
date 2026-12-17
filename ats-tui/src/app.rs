@@ -240,6 +240,7 @@ pub struct App {
     pub awaiting_poll: bool,
     pub progress_line: Option<usize>,
     pub crawl_started: Option<Instant>,
+    pub request_started: Option<Instant>,
 }
 
 impl Default for App {
@@ -280,6 +281,7 @@ impl Default for App {
             awaiting_poll: false,
             progress_line: None,
             crawl_started: None,
+            request_started: None,
         };
         app.rebuild_candidates();
         app
@@ -694,23 +696,35 @@ impl App {
         self.busy = false;
         let tool = self.in_flight.take();
         let crawl_all = std::mem::take(&mut self.crawl_all_in_flight);
-        match (tool, outcome) {
+        let started = self.request_started.take();
+        let timed = match (tool, outcome) {
             (Some(tool), Ok(text)) if is_envelope_tool(tool) => {
-                self.apply_envelope(tool, &text, crawl_all);
+                self.apply_envelope(tool, &text, crawl_all)
             }
-            (Some(tool), Err(e)) if is_envelope_tool(tool) => self.push_error(tool, &e),
+            (Some(tool), Err(e)) if is_envelope_tool(tool) => {
+                self.push_error(tool, &e);
+                false
+            }
             (tool, Ok(text)) => {
                 self.response.extend(text.lines().map(str::to_owned));
                 log_outcome(tool, "ok");
+                false
             }
             (tool, Err(e)) => {
                 self.response.push(format!("error: {e}"));
                 log_outcome(tool, "error");
+                false
             }
+        };
+        if let (Some(tool), Some(started), false) = (tool, started, timed) {
+            self.response.push(finish_line(tool, started.elapsed()));
+        }
+        if !self.polling {
+            self.crawl_started = None;
         }
     }
 
-    fn apply_envelope(&mut self, tool: &str, text: &str, crawl_all: bool) {
+    fn apply_envelope(&mut self, tool: &str, text: &str, crawl_all: bool) -> bool {
         match crate::mcp_envelope::parse_envelope(text) {
             Ok(env) => {
                 for record in &env.log {
@@ -725,7 +739,7 @@ impl App {
                         && job.status.as_deref() == Some(RUNNING_STATUS)
                     {
                         self.start_polling(job.job_id);
-                        return;
+                        return true;
                     }
                     let stored = self.crawl_job.as_deref() == Some(job.job_id.as_str());
                     let finished = job.status.as_deref().is_some_and(is_finished);
@@ -739,10 +753,16 @@ impl App {
                 let lines = render_envelope(&env, self.show_python);
                 self.response.extend(lines.iter().map(ToString::to_string));
                 if let Some(started) = finished_crawl {
-                    self.response.push(finish_line(started.elapsed()));
+                    self.response
+                        .push(finish_line(TOOL_CRAWL_LIST, started.elapsed()));
+                    return true;
                 }
+                false
             }
-            Err(e) => self.push_error(tool, &e),
+            Err(e) => {
+                self.push_error(tool, &e);
+                false
+            }
         }
     }
 
@@ -804,7 +824,7 @@ impl App {
             }
             Some(status) if is_finished(status) => {
                 self.polling = false;
-                self.apply_envelope(TOOL_CRAWL_LIST_STATUS, &text, false);
+                let _ = self.apply_envelope(TOOL_CRAWL_LIST_STATUS, &text, false);
             }
             _ => self.fail_poll("unexpected job status"),
         }
@@ -892,6 +912,7 @@ impl App {
             self.busy = true;
             self.in_flight = tool_name(&command);
             self.crawl_all_in_flight = is_crawl_all(&command);
+            self.request_started = Some(Instant::now());
             if matches!(command, Command::CrawlList { .. }) && !self.polling {
                 self.crawl_started = Some(Instant::now());
             }
@@ -1004,9 +1025,9 @@ fn format_elapsed(elapsed: Duration) -> String {
     format!("{}m {}s", secs / 60, secs % 60)
 }
 
-fn finish_line(elapsed: Duration) -> String {
+fn finish_line(tool: &str, elapsed: Duration) -> String {
     let done = chrono::Local::now().format("%I:%M:%S %p");
-    format!("crawl_list for {} · done {done}", format_elapsed(elapsed))
+    format!("{tool} for {} · done {done}", format_elapsed(elapsed))
 }
 
 fn job_from_envelope(text: &str) -> Option<JobResult> {
@@ -1467,7 +1488,7 @@ mod tests {
         app.finish_call(Ok("jobs: 3\navg: 80".to_owned()));
         assert!(!app.busy);
         assert_eq!(
-            app.response,
+            without_elapsed(&app.response),
             vec![
                 "> /stats".to_owned(),
                 "jobs: 3".to_owned(),
@@ -1494,7 +1515,11 @@ mod tests {
         app.finish_call(Ok("python: 2 matches".to_owned()));
         assert!(!app.busy);
         assert_eq!(
-            app.response,
+            app.response
+                .iter()
+                .filter(|line| !line.contains(" · done "))
+                .cloned()
+                .collect::<Vec<_>>(),
             vec![
                 "> /stats".to_owned(),
                 "jobs: 3".to_owned(),
@@ -1511,13 +1536,71 @@ mod tests {
         app.handle_key(press(KeyCode::Enter));
         app.finish_call(Err("boom".to_owned()));
         assert_eq!(
-            app.response,
+            without_elapsed(&app.response),
             vec!["> /stats".to_owned(), "error: boom".to_owned()]
         );
 
         type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Stats));
+    }
+
+    fn without_elapsed(response: &[String]) -> Vec<String> {
+        let mut lines = response.to_vec();
+        if lines.last().is_some_and(|line| line.contains(" · done ")) {
+            lines.pop();
+        }
+        lines
+    }
+
+    fn assert_elapsed_line(line: &str, prefix: &str) {
+        let clock = line
+            .strip_prefix(prefix)
+            .unwrap_or_else(|| panic!("expected prefix {prefix:?}, got {line:?}"));
+        assert!(is_clock_12h(clock), "bad clock: {clock}");
+    }
+
+    #[test]
+    fn stats_reply_appends_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/stats");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok("ok".to_owned()));
+        let last = app.response.last().expect("elapsed line");
+        assert_elapsed_line(last, &format!("{TOOL_STATS} for 0m 0s · done "));
+        assert!(app.request_started.is_none());
+    }
+
+    #[test]
+    fn query_error_reply_appends_elapsed_line_after_error() {
+        let mut app = App::default();
+        start_call(&mut app, "/query python");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Err("boom".to_owned()));
+        let lines = app.response.len();
+        assert_eq!(app.response[lines - 2], "error: boom");
+        assert_elapsed_line(
+            &app.response[lines - 1],
+            &format!("{TOOL_QUERY} for 0m 0s · done "),
+        );
+    }
+
+    #[test]
+    fn usage_reply_has_no_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/stats now");
+        assert!(app.request_started.is_none());
+        assert!(!app.response.iter().any(|line| line.contains(" · done ")));
+    }
+
+    #[test]
+    fn crawl_all_running_reply_has_no_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(running_envelope(1)));
+        assert!(app.polling);
+        assert!(!app.response.iter().any(|line| line.contains(" · done ")));
     }
 
     fn start_call(app: &mut App, line: &str) {
@@ -1556,7 +1639,7 @@ mod tests {
         assert!(app.take_pending().is_some());
         app.finish_call(Ok(envelope_error(code, "boom")));
         assert_eq!(
-            app.response,
+            without_elapsed(&app.response),
             vec!["> /crawl_list".to_owned(), format!("error [{code}]: boom"),]
         );
         assert!(!app.busy);
@@ -1587,7 +1670,8 @@ mod tests {
         app.finish_call(Ok("not json".to_owned()));
         assert!(!app.busy);
         assert_eq!(app.in_flight, None);
-        let last = app.response.last().expect("error line");
+        let lines = without_elapsed(&app.response);
+        let last = lines.last().expect("error line");
         assert!(last.starts_with("error: invalid envelope JSON"), "{last}");
     }
 
@@ -1600,7 +1684,7 @@ mod tests {
         assert!(!app.busy);
         assert_eq!(app.in_flight, None);
         assert_eq!(
-            app.response,
+            without_elapsed(&app.response),
             vec![
                 "> /stats".to_owned(),
                 "jobs: 3".to_owned(),
@@ -1619,13 +1703,16 @@ mod tests {
         let mut hidden = App::default();
         start_call(&mut hidden, "/crawl_details");
         hidden.finish_call(Ok(text.to_owned()));
-        assert_eq!(hidden.response, vec!["> /crawl_details", "done"]);
+        assert_eq!(
+            without_elapsed(&hidden.response),
+            vec!["> /crawl_details", "done"]
+        );
 
         let mut shown = App::default().with_show_python(true);
         start_call(&mut shown, "/crawl_details");
         shown.finish_call(Ok(text.to_owned()));
         assert_eq!(
-            shown.response,
+            without_elapsed(&shown.response),
             vec!["> /crawl_details", "done", "[TRACE] solve step"]
         );
     }
@@ -2884,6 +2971,20 @@ mod tests {
     }
 
     #[test]
+    fn single_company_crawl_list_without_job_status_appends_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list --company UW");
+        assert!(app.take_pending().is_some());
+        let text = r#"{"schema_version": 1, "ok": true,
+            "result": {"summary": "crawl_list: jobs=20", "output_path": null},
+            "error": null, "log": []}"#;
+        app.finish_call(Ok(text.to_owned()));
+        let last = app.response.last().expect("finish line");
+        assert!(last.starts_with("crawl_list for 0m 0s · done "), "{last}");
+        assert!(app.crawl_started.is_none());
+    }
+
+    #[test]
     fn finish_poll_error_clears_crawl_start() {
         let mut app = started_polling_app(Duration::from_secs(5));
         app.finish_poll(Err("boom".to_owned()));
@@ -2933,7 +3034,8 @@ mod tests {
         );
         app.finish_call(Ok("jobs: 3".to_owned()));
         assert!(!app.busy);
-        assert_eq!(app.response.last().map(String::as_str), Some("jobs: 3"));
+        let lines = without_elapsed(&app.response);
+        assert_eq!(lines.last().map(String::as_str), Some("jobs: 3"));
     }
 
     #[test]
@@ -3045,8 +3147,9 @@ mod tests {
         start_call(&mut app, "/crawl_list_status x");
         assert!(app.take_pending().is_some());
         app.finish_call(Ok(envelope_error("bad_arguments", "unknown job_id: x")));
+        let lines = without_elapsed(&app.response);
         assert_eq!(
-            app.response.last().map(String::as_str),
+            lines.last().map(String::as_str),
             Some("error [bad_arguments]: unknown job_id: x")
         );
     }
