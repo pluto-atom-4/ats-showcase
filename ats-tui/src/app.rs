@@ -1659,6 +1659,37 @@ mod tests {
     }
 
     #[test]
+    fn prefill_from_loaded_file_uses_newest_entry() {
+        let path = scratch_history_path("prefill-file");
+        std::fs::write(&path, "{\"prompt\":\"stats\"}\n{\"prompt\":\"héllo\"}\n")
+            .expect("write history");
+        let (history, warning) = PromptHistory::load(&path);
+        assert!(warning.is_none());
+        let app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        assert_eq!(app.prompt, "héllo");
+        assert_eq!(app.cursor, 5);
+    }
+
+    #[test]
+    fn prefill_from_loaded_file_skips_corrupt_line() {
+        let path = scratch_history_path("prefill-file-corrupt");
+        std::fs::write(
+            &path,
+            "{\"prompt\":\"stats\"}\nnot json\n{\"prompt\":\"query python\"}\n",
+        )
+        .expect("write history");
+        let (history, warning) = PromptHistory::load(&path);
+        assert!(warning.is_some());
+        let app = App::default()
+            .with_prompt_history(history)
+            .with_prefilled_prompt();
+        assert_eq!(app.prompt, "query python");
+        assert_eq!(app.cursor, "query python".chars().count());
+    }
+
+    #[test]
     fn prefill_uses_newest_saved_prompt_with_cursor_at_end() {
         let mut history = PromptHistory::in_memory();
         history.add("a").expect("add");
