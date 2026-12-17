@@ -25,3 +25,7 @@ path = "ats-tui.log"
 # direction = "horizontal"
 # panes = [{ name = "response", size = 70 }, { name = "prompt", size = 30 }]
 # borders = "lines" (default, box borders) or "contrast" (prompt gets horizontal rules above/below, no vertical glyphs, so mouse selection copies only text)
+
+# Suggestion matcher: "nucleo" (fuzzy, default) or "substring"; unknown names fall back to nucleo.
+# [suggest]
+# matcher = "nucleo"
