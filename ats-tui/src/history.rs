@@ -76,7 +76,6 @@ impl PromptHistory {
     }
 
     /// Newest first.
-    #[allow(dead_code)] // Consumed by Ctrl+R; unused until it lands.
     pub fn recent(&self, n: usize) -> Vec<&str> {
         self.entries
             .iter()
@@ -84,6 +83,11 @@ impl PromptHistory {
             .take(n)
             .map(String::as_str)
             .collect()
+    }
+
+    /// `index` 0 is the newest entry.
+    pub fn newest(&self, index: usize) -> Option<&str> {
+        self.entries.iter().rev().nth(index).map(String::as_str)
     }
 
     fn insert_unique(&mut self, prompt: &str) {
@@ -175,6 +179,17 @@ mod tests {
         }
         assert_eq!(history.recent(2), vec!["c", "b"]);
         assert!(PromptHistory::in_memory().latest().is_none());
+    }
+
+    #[test]
+    fn newest_indexes_from_most_recent_and_ends_at_oldest() {
+        let mut history = PromptHistory::in_memory();
+        for word in ["a", "b", "c"] {
+            history.add(word).unwrap();
+        }
+        assert_eq!(history.newest(0), Some("c"));
+        assert_eq!(history.newest(2), Some("a"));
+        assert_eq!(history.newest(3), None);
     }
 
     #[test]

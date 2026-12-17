@@ -28,6 +28,7 @@ const COMMAND_WORDS: [&str; 7] = [
     "crawl_list_cancel",
 ];
 const HISTORY_CAP: usize = 50;
+const HISTORY_PICKER_ROWS: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const RUNNING_STATUS: &str = "running";
 pub(crate) const TOOL_STATS: &str = "get_stats";
@@ -174,6 +175,7 @@ fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
 Keys:\n\
 Enter submit (prompt focused)\n\
 Tab accept suggestion (list open) or flag hint\n\
+Ctrl+R history picker\n\
 {focus} focus prompt/response/sessions\n\
 {} this help\n\
 Alt+q quit\n\
@@ -194,6 +196,11 @@ pub struct FloatingWindow {
     pub scroll: u16,
 }
 
+pub struct HistoryPicker {
+    pub entries: Vec<String>,
+    pub selected: usize,
+}
+
 pub struct App {
     pub focus: Focus,
     pub prompt: String,
@@ -207,6 +214,10 @@ pub struct App {
     pub candidates: Vec<String>,
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
+    pub history_picker: Option<HistoryPicker>,
+    /// Index into the newest-first history while recalling; `None` when not recalling.
+    pub(crate) recall: Option<usize>,
+    pub(crate) recall_draft: String,
     pub layout: LayoutSection,
     pub(crate) borders: Borders,
     pub visible: Vec<&'static str>,
@@ -246,6 +257,9 @@ impl Default for App {
             candidates: Vec::new(),
             suggestions: None,
             floating: None,
+            history_picker: None,
+            recall: None,
+            recall_draft: String::new(),
             layout: LayoutSection::builtin(),
             borders: Borders::default(),
             visible: PANES.iter().map(|pane| pane.id).collect(),
@@ -334,7 +348,11 @@ impl App {
             return;
         }
         if self.floating.is_some() {
-            self.handle_floating_key(key.code);
+            if self.history_picker.is_some() {
+                self.handle_picker_key(key.code);
+            } else {
+                self.handle_floating_key(key.code);
+            }
             return;
         }
         if self.help_key.matches(&key) {
@@ -360,9 +378,16 @@ impl App {
             KeyCode::Tab if self.focus == PROMPT_FOCUS && self.flag_hint().is_some() => {
                 self.accept_flag_hint()
             }
+            KeyCode::Char('r') if ctrl && !alt && self.focus == PROMPT_FOCUS => {
+                self.open_history_picker()
+            }
             KeyCode::Esc if self.suggestions.is_some() => self.suggestions = None,
             KeyCode::Up if self.suggestions.is_some() => self.move_selection(-1),
             KeyCode::Down if self.suggestions.is_some() => self.move_selection(1),
+            KeyCode::Up if self.focus == PROMPT_FOCUS => self.recall_older(),
+            KeyCode::Down if self.focus == PROMPT_FOCUS && self.recall.is_some() => {
+                self.recall_newer()
+            }
             KeyCode::Left if self.focus == PROMPT_FOCUS => {
                 self.cursor = self.cursor.saturating_sub(1)
             }
@@ -372,12 +397,14 @@ impl App {
             KeyCode::Home if self.focus == PROMPT_FOCUS => self.cursor = 0,
             KeyCode::End if self.focus == PROMPT_FOCUS => self.cursor = self.prompt_len(),
             KeyCode::Char(c) if !ctrl && !alt => {
+                self.reset_recall();
                 let at = self.byte_index(self.cursor());
                 self.prompt.insert(at, c);
                 self.cursor = self.cursor() + 1;
                 self.refresh_suggestions();
             }
             KeyCode::Backspace if !alt => {
+                self.reset_recall();
                 let cursor = self.cursor();
                 if cursor > 0 {
                     let start = self.byte_index(cursor - 1);
@@ -411,6 +438,105 @@ impl App {
         }
     }
 
+    fn handle_picker_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc => {
+                self.reset_recall();
+                self.close_floating();
+            }
+            KeyCode::Up => self.move_picker(-1),
+            KeyCode::Down => self.move_picker(1),
+            KeyCode::Enter => self.load_picker_selection(),
+            _ => {}
+        }
+    }
+
+    fn open_history_picker(&mut self) {
+        let entries: Vec<String> = self
+            .prompt_history
+            .recent(HISTORY_PICKER_ROWS)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        if entries.is_empty() {
+            self.response.push(NO_HISTORY_HINT.to_owned());
+            return;
+        }
+        let window = FloatingWindow {
+            title: "History".to_owned(),
+            lines: entries.clone(),
+            scroll: 0,
+        };
+        self.floating = Some((window, self.focus));
+        self.history_picker = Some(HistoryPicker {
+            entries,
+            selected: 0,
+        });
+    }
+
+    fn move_picker(&mut self, step: isize) {
+        if let Some(picker) = self.history_picker.as_mut() {
+            let last = picker.entries.len().saturating_sub(1);
+            picker.selected = picker.selected.saturating_add_signed(step).min(last);
+        }
+    }
+
+    fn load_picker_selection(&mut self) {
+        let entry = self
+            .history_picker
+            .as_ref()
+            .and_then(|picker| picker.entries.get(picker.selected))
+            .cloned();
+        let Some(entry) = entry else {
+            return;
+        };
+        self.close_floating();
+        self.reset_recall();
+        self.load_prompt(entry);
+        self.suggestions = None;
+    }
+
+    fn recall_older(&mut self) {
+        let (index, first) = match self.recall {
+            Some(index) => (index + 1, false),
+            None => {
+                let on_newest = self.prompt_history.latest() == Some(self.prompt.as_str());
+                (usize::from(on_newest), true)
+            }
+        };
+        let Some(entry) = self.prompt_history.newest(index).map(str::to_owned) else {
+            return;
+        };
+        if first {
+            self.recall_draft = std::mem::take(&mut self.prompt);
+        }
+        self.recall = Some(index);
+        self.load_prompt(entry);
+    }
+
+    fn recall_newer(&mut self) {
+        let Some(index) = self.recall else {
+            return;
+        };
+        if index == 0 {
+            self.recall = None;
+            let draft = std::mem::take(&mut self.recall_draft);
+            self.load_prompt(draft);
+        } else if let Some(entry) = self.prompt_history.newest(index - 1).map(str::to_owned) {
+            self.recall = Some(index - 1);
+            self.load_prompt(entry);
+        }
+    }
+
+    fn reset_recall(&mut self) {
+        self.recall = None;
+    }
+
+    fn load_prompt(&mut self, text: String) {
+        self.cursor = text.chars().count();
+        self.prompt = text;
+    }
+
     fn scroll_floating(&mut self, step: i16) {
         if let Some((window, _)) = self.floating.as_mut() {
             window.scroll = window.scroll.saturating_add_signed(step);
@@ -432,6 +558,7 @@ impl App {
     }
 
     pub fn close_floating(&mut self) {
+        self.history_picker = None;
         if let Some((_, focus)) = self.floating.take() {
             self.focus = focus;
         }
@@ -516,6 +643,7 @@ impl App {
 
     // Tab fills the prompt but must close the list explicitly: the filled text still matches itself.
     fn accept_suggestion(&mut self) {
+        self.reset_recall();
         if let Some(list) = self.suggestions.take() {
             if let Some(m) = list.matches.get(list.selected) {
                 let word = &self.candidates[m.index];
@@ -528,6 +656,7 @@ impl App {
     }
 
     fn accept_flag_hint(&mut self) {
+        self.reset_recall();
         let Some(flag) = self.flag_hint().map(|hint| hint.name.clone()) else {
             return;
         };
@@ -742,6 +871,7 @@ impl App {
     }
 
     fn submit(&mut self) {
+        self.reset_recall();
         let line = std::mem::take(&mut self.prompt);
         self.cursor = 0;
         self.suggestions = None;
@@ -2947,5 +3077,344 @@ mod tests {
             .filter(|flag| !tui.contains(flag))
             .collect();
         assert!(server_only.is_empty(), "server-only flags: {server_only:?}");
+    }
+
+    fn history_with(prompts: &[&str]) -> PromptHistory {
+        let mut history = PromptHistory::in_memory();
+        for prompt in prompts {
+            history.add(prompt).expect("add");
+        }
+        history
+    }
+
+    fn open_picker(prompts: &[&str]) -> App {
+        let mut app = App::default().with_prompt_history(history_with(prompts));
+        app.handle_key(ctrl('r'));
+        app
+    }
+
+    fn picker_selected(app: &App) -> usize {
+        app.history_picker.as_ref().expect("picker open").selected
+    }
+
+    #[test]
+    fn ctrl_r_lists_ten_newest_first_under_history_title() {
+        let prompts: Vec<String> = (0..12).map(|i| format!("p{i}")).collect();
+        let refs: Vec<&str> = prompts.iter().map(String::as_str).collect();
+        let app = open_picker(&refs);
+        let (window, _) = app.floating.as_ref().expect("picker open");
+        assert_eq!(window.title, "History");
+        let expected: Vec<String> = (2..12).rev().map(|i| format!("p{i}")).collect();
+        assert_eq!(window.lines, expected);
+        assert_eq!(app.history_picker.as_ref().unwrap().entries, expected);
+    }
+
+    #[test]
+    fn picker_with_fewer_than_ten_entries_lists_all() {
+        let app = open_picker(&["a", "b", "c"]);
+        let (window, _) = app.floating.as_ref().expect("picker open");
+        assert_eq!(window.lines, vec!["c", "b", "a"]);
+    }
+
+    #[test]
+    fn picker_enter_loads_selected_entry_without_submitting() {
+        let mut app = open_picker(&["first", "second", "third"]);
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "second");
+        assert_eq!(app.cursor, 6);
+        assert!(app.floating.is_none());
+        assert!(app.history_picker.is_none());
+        assert!(app.suggestions.is_none());
+        assert!(app.pending.is_none());
+        assert!(app.response.is_empty());
+        assert_eq!(
+            app.prompt_history.recent(10),
+            vec!["third", "second", "first"]
+        );
+    }
+
+    #[test]
+    fn picker_cursor_after_load_counts_chars() {
+        let mut app = open_picker(&["héllo", "x"]);
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "héllo");
+        assert_eq!(app.cursor, 5);
+    }
+
+    #[test]
+    fn picker_selection_clamps_at_both_ends() {
+        let mut app = open_picker(&["a", "b"]);
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(picker_selected(&app), 0);
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(picker_selected(&app), 1);
+    }
+
+    #[test]
+    fn picker_esc_closes_and_keeps_prompt() {
+        let mut app = App::default().with_prompt_history(history_with(&["a"]));
+        type_line(&mut app, "draft");
+        app.handle_key(ctrl('r'));
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.floating.is_none());
+        assert!(app.history_picker.is_none());
+        assert_eq!(app.prompt, "draft");
+    }
+
+    #[test]
+    fn picker_swallows_other_keys() {
+        let mut app = open_picker(&["a"]);
+        app.handle_key(press(KeyCode::Char('x')));
+        app.handle_key(press(KeyCode::Backspace));
+        app.handle_key(press(KeyCode::Tab));
+        app.handle_key(press(KeyCode::PageDown));
+        assert_eq!(app.prompt, "");
+        assert!(app.history_picker.is_some());
+        assert_eq!(app.floating.as_ref().unwrap().0.scroll, 0);
+    }
+
+    #[test]
+    fn ctrl_c_quits_while_picker_open() {
+        let mut app = open_picker(&["a"]);
+        app.handle_key(ctrl('c'));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn ctrl_r_with_empty_history_shows_hint_and_no_picker() {
+        let mut app = App::default();
+        app.handle_key(ctrl('r'));
+        assert!(app.floating.is_none());
+        assert!(app.history_picker.is_none());
+        assert_eq!(app.response, vec![NO_HISTORY_HINT.to_owned()]);
+    }
+
+    #[test]
+    fn ctrl_r_ignored_when_prompt_not_focused() {
+        let mut app = App::default().with_prompt_history(history_with(&["a"]));
+        app.handle_key(alt('2'));
+        app.handle_key(ctrl('r'));
+        assert!(app.floating.is_none());
+        assert_eq!(app.focus, Focus(1));
+    }
+
+    #[test]
+    fn ctrl_r_works_while_busy() {
+        let mut app = App::default().with_prompt_history(history_with(&["a"]));
+        app.busy = true;
+        app.handle_key(ctrl('r'));
+        assert!(app.history_picker.is_some());
+    }
+
+    #[test]
+    fn ctrl_r_does_nothing_while_help_or_picker_open() {
+        let mut app = App::default().with_prompt_history(history_with(&["a", "b"]));
+        app.handle_key(alt('h'));
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.floating.as_ref().unwrap().0.title, "Help");
+        assert!(app.history_picker.is_none());
+
+        let mut app = open_picker(&["a", "b"]);
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(ctrl('r'));
+        assert_eq!(app.floating.as_ref().unwrap().0.title, "History");
+        assert_eq!(picker_selected(&app), 1);
+    }
+
+    #[test]
+    fn ctrl_r_inserts_no_char_and_plain_r_types() {
+        let mut app = App::default().with_prompt_history(history_with(&["a"]));
+        type_line(&mut app, "ab");
+        app.handle_key(ctrl('r'));
+        app.handle_key(press(KeyCode::Esc));
+        assert_eq!(app.prompt, "ab");
+        type_line(&mut app, "r");
+        assert_eq!(app.prompt, "abr");
+    }
+
+    #[test]
+    fn help_lists_ctrl_r_history_picker() {
+        let mut app = App::default();
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        assert!(window.lines.join("\n").contains("Ctrl+R history picker"));
+    }
+
+    fn recall_app(prompts: &[&str]) -> App {
+        App::default().with_prompt_history(history_with(prompts))
+    }
+
+    #[test]
+    fn bare_up_loads_newest_then_older_and_clamps_at_oldest() {
+        let mut app = recall_app(&["a", "b", "c"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "c");
+        assert_eq!(app.cursor, 1);
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "b");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "a");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "a");
+    }
+
+    #[test]
+    fn bare_down_walks_back_to_draft_then_is_noop() {
+        let mut app = recall_app(&["a", "b"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "b");
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "draft");
+        assert_eq!(app.cursor, 5);
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "draft");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "b");
+    }
+
+    #[test]
+    fn bare_recall_does_not_refresh_suggestions() {
+        let mut app = recall_app(&["/query python"]);
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "/query python");
+        assert!(app.suggestions.is_none());
+    }
+
+    #[test]
+    fn up_down_with_suggestions_move_list_and_do_not_recall() {
+        let mut app = recall_app(&["zzz"]);
+        app.candidates = vec!["stats".to_owned(), "stash".to_owned()];
+        type_line(&mut app, "/st");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "/st");
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(selected(&app), Some(1));
+        assert_eq!(app.prompt, "/st");
+    }
+
+    #[test]
+    fn recall_reaches_every_stored_entry() {
+        let mut app = recall_app(&[]);
+        for i in 0..=crate::history::HISTORY_MAX {
+            app.prompt_history.add(&format!("line {i}")).expect("add");
+        }
+        for _ in 0..crate::history::HISTORY_MAX {
+            app.handle_key(press(KeyCode::Up));
+        }
+        assert_eq!(app.prompt, "line 1");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "line 1");
+    }
+
+    #[test]
+    fn typing_resets_recall() {
+        let mut app = recall_app(&["a", "b"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        type_line(&mut app, "x");
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "bx");
+    }
+
+    #[test]
+    fn backspace_resets_recall() {
+        let mut app = recall_app(&["a", "b"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Backspace));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "");
+    }
+
+    #[test]
+    fn submit_resets_recall() {
+        let mut app = recall_app(&["a", "b"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Enter));
+        app.busy = false;
+        app.take_pending();
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "");
+    }
+
+    #[test]
+    fn picker_enter_and_esc_reset_recall() {
+        let mut app = recall_app(&["a", "b", "c"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(ctrl('r'));
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "b");
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "b");
+
+        let mut app = recall_app(&["a", "b", "c"]);
+        type_line(&mut app, "draft");
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(ctrl('r'));
+        app.handle_key(press(KeyCode::Esc));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "c");
+    }
+
+    #[test]
+    fn cursor_and_vertical_moves_keep_recall_horizontal_do_not() {
+        let mut app = recall_app(&["a", "b"]);
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Left));
+        app.handle_key(press(KeyCode::Home));
+        app.handle_key(press(KeyCode::End));
+        app.handle_key(press(KeyCode::Right));
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "a");
+    }
+
+    #[test]
+    fn startup_prefill_skips_duplicate_on_first_up() {
+        let mut app = recall_app(&["a", "b", "c"]).with_prefilled_prompt();
+        assert_eq!(app.prompt, "c");
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "b");
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "c");
+    }
+
+    #[test]
+    fn duplicate_skip_with_single_entry_is_noop() {
+        let mut app = recall_app(&["a"]).with_prefilled_prompt();
+        app.handle_key(press(KeyCode::Up));
+        assert_eq!(app.prompt, "a");
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "a");
+    }
+
+    #[test]
+    fn empty_history_up_is_noop() {
+        let mut app = App::default();
+        type_line(&mut app, "x");
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "x");
+        assert!(app.response.is_empty());
+    }
+
+    #[test]
+    fn recall_ignored_when_prompt_not_focused() {
+        let mut app = recall_app(&["a", "b"]);
+        app.handle_key(alt('2'));
+        app.handle_key(press(KeyCode::Up));
+        app.handle_key(press(KeyCode::Down));
+        assert_eq!(app.prompt, "");
+        assert_eq!(app.focus, Focus(1));
     }
 }
