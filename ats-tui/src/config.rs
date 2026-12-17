@@ -1205,6 +1205,16 @@ mod tests {
     }
 
     #[test]
+    fn mixed_one_pane_and_pair_with_duplicate_name_is_rejected() {
+        let panes = r#"{ name = "sessions", size = 25 }, { size = 75, panes = [{ name = "response", size = 85 }, { name = "sessions", size = 15 }] }"#;
+        let err = parse_section(&section(Some("horizontal"), panes)).unwrap_err();
+        assert!(
+            err.contains("pane `sessions` appears more than once"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn flat_two_pane_without_prompt_is_rejected() {
         let panes = r#"{ name = "response", size = 60 }, { name = "sessions", size = 40 }"#;
         let err = parse_section(&section(Some("horizontal"), panes)).unwrap_err();
