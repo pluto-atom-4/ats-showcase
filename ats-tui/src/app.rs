@@ -1704,7 +1704,7 @@ mod tests {
     }
 
     #[test]
-    fn prefill_happens_after_startup_messages() {
+    fn startup_messages_do_not_clear_prefill() {
         let mut history = PromptHistory::in_memory();
         history.add("stats").expect("add");
         let mut app = App::default()
