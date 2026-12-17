@@ -1647,8 +1647,11 @@ mod tests {
 
     #[test]
     fn failed_history_write_warns_once_and_keeps_session() {
-        let path = scratch_history_path("write-fail");
-        std::fs::create_dir_all(&path).unwrap();
+        let path = scratch_history_path("write-fail")
+            .parent()
+            .expect("scratch parent")
+            .join("no-such-dir")
+            .join("ats-tui.history");
         let (history, _) = PromptHistory::load(&path);
         let mut app = App::default().with_prompt_history(history);
         submit_line(&mut app, "stats");

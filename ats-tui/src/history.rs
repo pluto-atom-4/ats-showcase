@@ -30,6 +30,8 @@ impl PromptHistory {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return (history, None),
             Err(e) => {
+                // Unset path: saving would overwrite a file we could not read.
+                history.path = None;
                 let warning = format!("prompt history unreadable ({}): {e}", path.display());
                 return (history, Some(warning));
             }
@@ -66,13 +68,13 @@ impl PromptHistory {
         self.save()
     }
 
-    #[allow(dead_code)] // Read by #1444 (recall) and #1445 (Ctrl+R); unused until then.
+    #[allow(dead_code)] // Consumed by recall and Ctrl+R; unused until those land.
     pub fn latest(&self) -> Option<&str> {
         self.entries.back().map(String::as_str)
     }
 
     /// Newest first.
-    #[allow(dead_code)] // Read by #1445 (Ctrl+R); unused until then.
+    #[allow(dead_code)] // Consumed by Ctrl+R; unused until it lands.
     pub fn recent(&self, n: usize) -> Vec<&str> {
         self.entries
             .iter()
@@ -93,7 +95,6 @@ impl PromptHistory {
         }
     }
 
-    /// Writes to a sibling temp file and renames it over the history file.
     fn save(&self) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
@@ -192,6 +193,18 @@ mod tests {
         let (history, warning) = PromptHistory::load(&path);
         assert!(history.recent(10).is_empty());
         assert!(warning.is_none());
+    }
+
+    #[test]
+    fn non_utf8_file_is_not_overwritten_by_submit() {
+        let path = scratch("non-utf8");
+        let bytes: &[u8] = b"{\"prompt\":\"ok\"}\n\xff\xfe garbage\n";
+        fs::write(&path, bytes).unwrap();
+        let (mut history, warning) = PromptHistory::load(&path);
+        assert!(warning.is_some());
+        assert!(history.add("new entry").is_ok());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(history.latest(), Some("new entry"));
     }
 
     #[test]

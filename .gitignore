@@ -221,5 +221,6 @@ config_test/workdays-3.json
 ats-tui/target/
 ats-tui.toml
 ats-tui.history
+ats-tui.history.tmp
 
 .claude/loop/
