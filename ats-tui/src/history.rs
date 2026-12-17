@@ -76,7 +76,6 @@ impl PromptHistory {
     }
 
     /// Newest first.
-    #[allow(dead_code)] // Consumed by Ctrl+R; unused until it lands.
     pub fn recent(&self, n: usize) -> Vec<&str> {
         self.entries
             .iter()
