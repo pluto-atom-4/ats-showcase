@@ -2884,6 +2884,20 @@ mod tests {
     }
 
     #[test]
+    fn single_company_crawl_list_without_job_status_appends_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list --company UW");
+        assert!(app.take_pending().is_some());
+        let text = r#"{"schema_version": 1, "ok": true,
+            "result": {"summary": "crawl_list: jobs=20", "output_path": null},
+            "error": null, "log": []}"#;
+        app.finish_call(Ok(text.to_owned()));
+        let last = app.response.last().expect("finish line");
+        assert!(last.starts_with("crawl_list for 0m 0s · done "), "{last}");
+        assert!(app.crawl_started.is_none());
+    }
+
+    #[test]
     fn finish_poll_error_clears_crawl_start() {
         let mut app = started_polling_app(Duration::from_secs(5));
         app.finish_poll(Err("boom".to_owned()));
