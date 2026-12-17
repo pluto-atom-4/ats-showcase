@@ -115,9 +115,12 @@ fn resolve_config_path(path: &Path, root: &Path) -> PathBuf {
 }
 
 /// Loads config for startup; `Err` is a fatal message for a bad arg or a missing explicit file.
-fn load_startup_config(args: &[String]) -> Result<(config::Config, Vec<String>), String> {
-    let explicit = config_arg(args)?.map(|path| resolve_config_path(&path, &repo_root()));
-    let default = repo_root().join(DEFAULT_CONFIG_FILE);
+fn load_startup_config(
+    args: &[String],
+    root: &Path,
+) -> Result<(config::Config, Vec<String>), String> {
+    let explicit = config_arg(args)?.map(|path| resolve_config_path(&path, root));
+    let default = root.join(DEFAULT_CONFIG_FILE);
     let (config, message) =
         config::load_or_default(explicit.as_deref(), &default).map_err(|e| e.to_string())?;
     Ok((config, message.into_iter().collect()))
@@ -142,25 +145,26 @@ fn build_matcher_with_startup(matcher_name: &str, startup: &mut Vec<String>) -> 
     matcher
 }
 
-fn build_command(spec: &str) -> Option<ProcessCommand> {
+fn build_command(spec: &str, root: &Path) -> Option<ProcessCommand> {
     let mut parts = spec.split_whitespace();
     let program = parts.next()?;
     let mut command = ProcessCommand::new(program);
-    command.args(parts).current_dir(repo_root());
+    command.args(parts).current_dir(root);
     Some(command)
 }
 
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     // Exits before ratatui::init so the error prints to a normal terminal, not raw mode.
-    let (config, mut startup) = load_startup_config(&args).unwrap_or_else(|message| {
+    let root = repo_root();
+    let (config, mut startup) = load_startup_config(&args, &root).unwrap_or_else(|message| {
         eprintln!("error: {message}");
         std::process::exit(2);
     });
     let matcher = build_matcher_with_startup(&config.suggest.matcher, &mut startup);
     let help_key = config.keys.help;
     let borders = config.borders;
-    let key_log = start_logging(&config.log, &repo_root());
+    let key_log = start_logging(&config.log, &root);
     install_panic_hook();
     let runtime = Runtime::new()?;
     // Keeps a runtime context on this thread so the MCP child's Drop can spawn its kill task.
@@ -179,7 +183,7 @@ fn main() -> io::Result<()> {
     .with_help_key(help_key)
     .with_key_log(key_log);
     app.push_startup(&startup);
-    let client = start_server(&runtime, &mut app, &log_level).map(Arc::new);
+    let client = start_server(&runtime, &mut app, &log_level, &root).map(Arc::new);
     let mut calls = Calls::new();
 
     let mut terminal = ratatui::init();
@@ -244,9 +248,14 @@ fn spawn_signal_watcher(runtime: &Runtime, quit: Arc<AtomicBool>) -> io::Result<
     Ok(())
 }
 
-fn start_server(runtime: &Runtime, app: &mut App, log_level: &str) -> Option<McpClient> {
+fn start_server(
+    runtime: &Runtime,
+    app: &mut App,
+    log_level: &str,
+    root: &Path,
+) -> Option<McpClient> {
     let spec = env::var("ATS_MCP_CMD").unwrap_or_else(|_| DEFAULT_MCP_CMD.to_owned());
-    let Some(command) = build_command(&spec) else {
+    let Some(command) = build_command(&spec, root) else {
         app.response.push("error: ATS_MCP_CMD is empty".to_owned());
         return None;
     };
@@ -475,24 +484,23 @@ mod tests {
 
     #[test]
     fn default_command_runs_from_repo_root() {
-        let command = build_command(DEFAULT_MCP_CMD).expect("default spec is non-empty");
+        let root = repo_root();
+        let command = build_command(DEFAULT_MCP_CMD, &root).expect("default spec is non-empty");
         let std_command = command.as_std();
         assert_eq!(std_command.get_program(), "uv");
-        assert_eq!(std_command.get_current_dir(), Some(repo_root().as_path()));
+        assert_eq!(std_command.get_current_dir(), Some(root.as_path()));
     }
 
     #[test]
     fn override_keeps_repo_root_cwd() {
-        let command = build_command("python3 mcp-server").expect("spec is non-empty");
-        assert_eq!(
-            command.as_std().get_current_dir(),
-            Some(repo_root().as_path())
-        );
+        let root = repo_root();
+        let command = build_command("python3 mcp-server", &root).expect("spec is non-empty");
+        assert_eq!(command.as_std().get_current_dir(), Some(root.as_path()));
     }
 
     #[test]
     fn blank_spec_yields_no_command() {
-        assert!(build_command("   ").is_none());
+        assert!(build_command("   ", &repo_root()).is_none());
     }
 
     fn argv(items: &[&str]) -> Vec<String> {
@@ -543,15 +551,18 @@ mod tests {
     #[test]
     fn startup_missing_explicit_file_is_error() {
         let path = env::temp_dir().join("ats-tui-main-no-such-file.toml");
-        let err = load_startup_config(&argv(&["--config", path.to_str().unwrap()])).unwrap_err();
+        let root = repo_root();
+        let err =
+            load_startup_config(&argv(&["--config", path.to_str().unwrap()]), &root).unwrap_err();
         assert!(err.contains("not found"), "{err}");
     }
 
     #[test]
     fn startup_invalid_config_message_lands_in_response_pane() {
         let path = temp_config("invalid", "[test_section\n");
-        let (_, messages) = load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
-            .expect("invalid file is not fatal");
+        let (_, messages) =
+            load_startup_config(&argv(&["--config", path.to_str().unwrap()]), &repo_root())
+                .expect("invalid file is not fatal");
         assert_eq!(messages.len(), 1);
         let mut app = App::default();
         app.push_startup(&messages);
@@ -562,8 +573,9 @@ mod tests {
     #[test]
     fn startup_config_carries_matcher_name_without_message() {
         let path = temp_config("matcher-ok", "[suggest]\nmatcher = \"substring\"\n");
-        let (config, messages) = load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
-            .expect("valid file loads");
+        let (config, messages) =
+            load_startup_config(&argv(&["--config", path.to_str().unwrap()]), &repo_root())
+                .expect("valid file loads");
         assert_eq!(config.suggest.matcher, "substring");
         assert!(messages.is_empty(), "{messages:?}");
         std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
@@ -573,7 +585,7 @@ mod tests {
     fn startup_unknown_matcher_appends_exact_fallback_message() {
         let path = temp_config("matcher-bogus", "[suggest]\nmatcher = \"foo\"\n");
         let (config, mut startup) =
-            load_startup_config(&argv(&["--config", path.to_str().unwrap()]))
+            load_startup_config(&argv(&["--config", path.to_str().unwrap()]), &repo_root())
                 .expect("valid file loads");
         build_matcher_with_startup(&config.suggest.matcher, &mut startup);
         assert_eq!(
