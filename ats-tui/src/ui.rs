@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders as RatatuiBorders, Clear, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::app::{App, FloatingWindow, Focus, PANES, PROMPT_FOCUS};
@@ -20,7 +20,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
             continue;
         };
         let focused = app.focus == Focus(index);
-        let block = pane_block(pane.title, focused, app.borders);
+        let block = pane_block(pane.title, focused, app.borders, pane.id == "prompt");
         let body = if pane.id == "response" {
             let inner = block.inner(*rect);
             let offset = tail_offset(&app.response, inner.width, inner.height);
@@ -253,7 +253,12 @@ fn suggestion_line(candidate: &str, highlights: &[usize], selected: bool) -> Lin
     Line::from(spans)
 }
 
-fn pane_block(title: &'static str, focused: bool, borders: Borders) -> Block<'static> {
+fn pane_block(
+    title: &'static str,
+    focused: bool,
+    borders: Borders,
+    horizontal_rules: bool,
+) -> Block<'static> {
     let style = if focused {
         Style::new().fg(Color::Yellow)
     } else {
@@ -261,6 +266,10 @@ fn pane_block(title: &'static str, focused: bool, borders: Borders) -> Block<'st
     };
     match borders {
         Borders::Lines => Block::bordered().title(title).border_style(style),
+        Borders::Contrast if horizontal_rules => Block::new()
+            .borders(RatatuiBorders::TOP | RatatuiBorders::BOTTOM)
+            .title(title)
+            .title_style(style),
         Borders::Contrast => Block::new().title(title).title_style(style),
     }
 }
@@ -506,14 +515,27 @@ panes = [
     }
 
     #[test]
-    fn contrast_mode_draws_no_border_glyphs() {
+    fn contrast_mode_draws_horizontal_rules_only_on_prompt() {
         let app = App {
             response: vec!["assessment line".to_string()],
             ..App::default()
         }
         .with_borders(Borders::Contrast);
         let buffer = render(&app, 120, 30);
-        assert!(!has_border_glyph(&buffer));
+        let [prompt, response, _] = default_areas(120, 30);
+        let rule_on_row =
+            |y: u16, from: u16| (from..prompt.right()).all(|x| buffer[(x, y)].symbol() == "─");
+        let title_end = prompt.x + "Prompt".len() as u16 + 1;
+        assert!(rule_on_row(prompt.y, title_end));
+        assert!(rule_on_row(prompt.bottom() - 1, prompt.x));
+        assert!((response.y..response.bottom()).all(|y| {
+            !(response.x..response.right()).any(|x| buffer[(x, y)].symbol() == "─")
+        }));
+        let vertical_or_corner = ["│", "┌", "┐", "└", "┘"];
+        assert!(!(0..30).any(|y| {
+            let row = row_text(&buffer, y);
+            vertical_or_corner.iter().any(|glyph| row.contains(glyph))
+        }));
         let all: String = (0..30).map(|y| row_text(&buffer, y)).collect();
         assert!(all.contains("assessment line"));
     }
@@ -571,7 +593,7 @@ panes = [
         let area = Rect::new(0, 0, 20, 6);
         let mut buffer = Buffer::empty(area);
         pane_body(&app, "response")
-            .block(pane_block("Response", false, Borders::Lines))
+            .block(pane_block("Response", false, Borders::Lines, false))
             .render(area, &mut buffer);
         let inner: String = (1..5).map(|y| row_text(&buffer, y)).collect();
         assert!(inner.contains("connection close"), "{inner}");
@@ -635,7 +657,7 @@ panes = [
         let area = Rect::new(0, 0, 20, 6);
         let mut buffer = Buffer::empty(area);
         pane_body(&app, "prompt")
-            .block(pane_block("Prompt", true, Borders::Lines))
+            .block(pane_block("Prompt", true, Borders::Lines, false))
             .render(area, &mut buffer);
         assert!(row_text(&buffer, 1).starts_with("│qu"));
         assert!(
@@ -653,7 +675,7 @@ panes = [
         let area = Rect::new(0, 0, 20, 3);
         let mut buffer = Buffer::empty(area);
         pane_body(&app, "prompt")
-            .block(pane_block("Prompt", false, Borders::Lines))
+            .block(pane_block("Prompt", false, Borders::Lines, false))
             .render(area, &mut buffer);
         assert!(row_text(&buffer, 1).starts_with("│qu"));
         assert!(!row_text(&buffer, 1).contains("query"));
