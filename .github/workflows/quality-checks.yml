@@ -62,7 +62,7 @@ jobs:
                   tests/*)
                     core=true ;;
                   *.md|docs/*|LICENSE*|.claude/*|.secrets.baseline) ;;
-                  ats-tui/*|mcp-server/*) ;;
+                  ats-tui/*|mcp-server/*|.gitignore) ;;
                   *)
                     core=true ;;
                 esac
