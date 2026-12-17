@@ -295,6 +295,28 @@ mod tests {
     }
 
     #[test]
+    fn tool_catalog_job_tools_require_job_id() {
+        let schema = json!({
+            "type": "object",
+            "properties": {"job_id": {"title": "Job Id", "type": "string"}},
+            "required": ["job_id"],
+        });
+        let catalog = ToolCatalog::from_tools(&[
+            tool("crawl_list_status", schema.clone()),
+            tool("crawl_list_cancel", schema),
+        ]);
+        for name in ["crawl_list_status", "crawl_list_cancel"] {
+            assert_eq!(
+                catalog.params(name),
+                [ParamHint {
+                    name: "job_id".into(),
+                    required: true,
+                }]
+            );
+        }
+    }
+
+    #[test]
     fn tool_catalog_default_is_empty() {
         assert!(ToolCatalog::default().params("query_jobs").is_empty());
         assert!(ToolCatalog::default().flags("query_jobs").is_empty());
