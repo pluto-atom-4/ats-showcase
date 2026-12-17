@@ -31,7 +31,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         frame.render_widget(body.block(block), *rect);
     }
     if let Some((window, _)) = &app.floating {
-        draw_floating(frame, window, floating_area(frame.area()));
+        let selected = app.history_picker.as_ref().map(|picker| picker.selected);
+        draw_floating(frame, window, selected, floating_area(frame.area()));
     }
 }
 
@@ -45,18 +46,26 @@ pub fn floating_area(area: Rect) -> Rect {
     Rect::new(x, y, width, height)
 }
 
-fn draw_floating(frame: &mut Frame, window: &FloatingWindow, area: Rect) {
+fn draw_floating(frame: &mut Frame, window: &FloatingWindow, selected: Option<usize>, area: Rect) {
     let block = Block::bordered().title(window.title.as_str());
     let visible = block.inner(area).height;
     let content = u16::try_from(window.lines.len()).unwrap_or(u16::MAX);
     let scroll = window.scroll.min(content.saturating_sub(visible));
+    let lines: Vec<Line> = window
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let style = if selected == Some(index) {
+                Style::new().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::default()
+            };
+            Line::styled(text.as_str(), style)
+        })
+        .collect();
     frame.render_widget(Clear, area);
-    frame.render_widget(
-        Paragraph::new(window.lines.join("\n"))
-            .scroll((scroll, 0))
-            .block(block),
-        area,
-    );
+    frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)).block(block), area);
 }
 
 /// An explicit `direction` always wins; without one, width below `NARROW_WIDTH` uses the narrow stack.
@@ -1054,5 +1063,43 @@ panes = [
         };
         assert!(!draw_lines(false).contains("[INFO] started"));
         assert!(draw_lines(true).contains("[INFO] started"));
+    }
+
+    #[test]
+    fn history_picker_highlights_selected_row() {
+        use crate::app::HistoryPicker;
+        let entries: Vec<String> = ["alpha", "bravo", "charlie"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let app = App {
+            floating: Some((
+                FloatingWindow {
+                    title: "History".to_owned(),
+                    lines: entries.clone(),
+                    scroll: 0,
+                },
+                Focus(0),
+            )),
+            history_picker: Some(HistoryPicker {
+                entries,
+                selected: 1,
+            }),
+            ..App::default()
+        };
+        let buffer = render(&app, 120, 30);
+        let area = floating_area(Rect::new(0, 0, 120, 30));
+        let first_row = area.y + 1;
+        let text_x = area.x + 1;
+        assert_eq!(buffer[(text_x, first_row + 1)].symbol(), "b");
+        assert!(buffer[(text_x, first_row + 1)]
+            .modifier
+            .contains(Modifier::REVERSED));
+        assert!(!buffer[(text_x, first_row)]
+            .modifier
+            .contains(Modifier::REVERSED));
+        assert!(!buffer[(text_x, first_row + 2)]
+            .modifier
+            .contains(Modifier::REVERSED));
     }
 }
