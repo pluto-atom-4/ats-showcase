@@ -30,36 +30,37 @@ pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
 }
 
 #[cfg(test)]
+pub(crate) fn stats_query_candidates() -> Vec<String> {
+    vec!["stats".to_string(), "query".to_string()]
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn names(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
     fn qu_ranks_query_first() {
-        let c = names(&["stats", "query"]);
+        let c = stats_query_candidates();
         let out = rank("qu", &c);
         assert_eq!(out[0].index, 1);
     }
 
     #[test]
     fn st_ranks_stats_first() {
-        let c = names(&["stats", "query"]);
+        let c = stats_query_candidates();
         let out = rank("st", &c);
         assert_eq!(out[0].index, 0);
     }
 
     #[test]
     fn zz_returns_empty() {
-        let c = names(&["stats", "query"]);
+        let c = stats_query_candidates();
         assert!(rank("zz", &c).is_empty());
     }
 
     #[test]
     fn highlights_are_correct_char_indices() {
-        let c = names(&["stats", "query"]);
+        let c = stats_query_candidates();
         let out = rank("qy", &c);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].index, 1);
@@ -72,7 +73,7 @@ mod tests {
 
     #[test]
     fn empty_query_matches_all_in_original_order() {
-        let c = names(&["stats", "query"]);
+        let c = stats_query_candidates();
         let out = rank("", &c);
         let order: Vec<usize> = out.iter().map(|m| m.index).collect();
         assert_eq!(order, vec![0, 1]);
