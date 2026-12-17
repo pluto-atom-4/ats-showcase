@@ -32,7 +32,10 @@ impl PromptHistory {
             Err(e) => {
                 // Unset path: saving would overwrite a file we could not read.
                 history.path = None;
-                let warning = format!("prompt history unreadable ({}): {e}", path.display());
+                let warning = format!(
+                    "prompt history unreadable ({}): {e}; not saved this session",
+                    path.display()
+                );
                 return (history, Some(warning));
             }
         };
@@ -227,7 +230,8 @@ mod tests {
         fs::create_dir_all(&path).unwrap();
         let (history, warning) = PromptHistory::load(&path);
         assert!(history.recent(10).is_empty());
-        assert!(warning.is_some());
+        let warning = warning.expect("unreadable warning");
+        assert!(warning.contains("not saved this session"), "{warning}");
     }
 
     #[test]
