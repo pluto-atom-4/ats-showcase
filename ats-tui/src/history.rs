@@ -71,7 +71,6 @@ impl PromptHistory {
         self.save()
     }
 
-    #[allow(dead_code)] // Consumed by recall and Ctrl+R; unused until those land.
     pub fn latest(&self) -> Option<&str> {
         self.entries.back().map(String::as_str)
     }
