@@ -528,7 +528,9 @@ panes = [
         let title_end = prompt.x + "Prompt".len() as u16 + 1;
         assert!(rule_on_row(prompt.y, title_end));
         assert!(rule_on_row(prompt.bottom() - 1, prompt.x));
-        assert!(!(response.x..response.right()).any(|x| buffer[(x, response.y)].symbol() == "─"));
+        assert!((response.y..response.bottom()).all(|y| {
+            !(response.x..response.right()).any(|x| buffer[(x, y)].symbol() == "─")
+        }));
         let vertical_or_corner = ["│", "┌", "┐", "└", "┘"];
         assert!(!(0..30).any(|y| {
             let row = row_text(&buffer, y);
