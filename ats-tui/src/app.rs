@@ -576,8 +576,11 @@ impl App {
                         return;
                     }
                     let stored = self.crawl_job.as_deref() == Some(job.job_id.as_str());
-                    if stored && job.status.as_deref().is_some_and(is_finished) {
+                    let finished = job.status.as_deref().is_some_and(is_finished);
+                    if stored && finished {
                         self.polling = false;
+                    }
+                    if finished && (stored || tool == TOOL_CRAWL_LIST) {
                         finished_crawl = self.crawl_started.take();
                     }
                 }
@@ -592,6 +595,7 @@ impl App {
     }
 
     fn push_error(&mut self, tool: &str, message: &str) {
+        self.crawl_started = None;
         self.response.push(format!("error: {message}"));
         write_record(log::Level::Error, "mcp", tool, &[("outcome", "error")]);
     }
@@ -686,7 +690,7 @@ impl App {
         self.response.push(format!("crawl started (job {job_id})"));
         self.crawl_job = Some(job_id);
         self.progress_line = None;
-        self.crawl_started = Some(Instant::now());
+        self.crawl_started.get_or_insert_with(Instant::now);
         self.polling = true;
         self.next_poll = Some(Instant::now() + POLL_INTERVAL);
     }
@@ -734,6 +738,9 @@ impl App {
             self.busy = true;
             self.in_flight = tool_name(&command);
             self.crawl_all_in_flight = is_crawl_all(&command);
+            if matches!(command, Command::CrawlList { .. }) && !self.polling {
+                self.crawl_started = Some(Instant::now());
+            }
         }
         self.pending = Some(command);
     }
@@ -2551,6 +2558,17 @@ mod tests {
             .filter(|line| line.starts_with("crawl_list for "))
             .count();
         assert_eq!(lines, 1);
+    }
+
+    #[test]
+    fn synchronous_crawl_list_finish_appends_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list --company UW");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(finished_envelope("done")));
+        let last = app.response.last().expect("finish line");
+        assert!(last.starts_with("crawl_list for 0m 0s · done "), "{last}");
+        assert!(app.crawl_started.is_none());
     }
 
     #[test]
