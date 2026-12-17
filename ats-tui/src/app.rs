@@ -240,6 +240,7 @@ pub struct App {
     pub awaiting_poll: bool,
     pub progress_line: Option<usize>,
     pub crawl_started: Option<Instant>,
+    pub request_started: Option<Instant>,
 }
 
 impl Default for App {
@@ -280,6 +281,7 @@ impl Default for App {
             awaiting_poll: false,
             progress_line: None,
             crawl_started: None,
+            request_started: None,
         };
         app.rebuild_candidates();
         app
@@ -1520,6 +1522,56 @@ mod tests {
         type_line(&mut app, "/stats");
         app.handle_key(press(KeyCode::Enter));
         assert_eq!(app.take_pending(), Some(Command::Stats));
+    }
+
+    fn assert_elapsed_line(line: &str, prefix: &str) {
+        let clock = line
+            .strip_prefix(prefix)
+            .unwrap_or_else(|| panic!("expected prefix {prefix:?}, got {line:?}"));
+        assert!(is_clock_12h(clock), "bad clock: {clock}");
+    }
+
+    #[test]
+    fn stats_reply_appends_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/stats");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok("ok".to_owned()));
+        let last = app.response.last().expect("elapsed line");
+        assert_elapsed_line(last, &format!("{TOOL_STATS} for 0m 0s · done "));
+        assert!(app.request_started.is_none());
+    }
+
+    #[test]
+    fn query_error_reply_appends_elapsed_line_after_error() {
+        let mut app = App::default();
+        start_call(&mut app, "/query python");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Err("boom".to_owned()));
+        let lines = app.response.len();
+        assert_eq!(app.response[lines - 2], "error: boom");
+        assert_elapsed_line(
+            &app.response[lines - 1],
+            &format!("{TOOL_QUERY} for 0m 0s · done "),
+        );
+    }
+
+    #[test]
+    fn usage_reply_has_no_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/stats now");
+        assert!(app.request_started.is_none());
+        assert!(!app.response.iter().any(|line| line.contains(" · done ")));
+    }
+
+    #[test]
+    fn crawl_all_running_reply_has_no_elapsed_line() {
+        let mut app = App::default();
+        start_call(&mut app, "/crawl_list");
+        assert!(app.take_pending().is_some());
+        app.finish_call(Ok(running_envelope(1)));
+        assert!(app.polling);
+        assert!(!app.response.iter().any(|line| line.contains(" · done ")));
     }
 
     fn start_call(app: &mut App, line: &str) {
