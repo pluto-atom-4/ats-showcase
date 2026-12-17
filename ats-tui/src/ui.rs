@@ -116,12 +116,13 @@ fn split_cells(
     };
     for (cell, rect) in cells.iter().zip(layout.split(area).iter()) {
         match &cell.node {
-            Node::Pane(id) if visible.contains(id) => {
-                out.insert(*id, *rect);
-            }
-            Node::Pane(_) => {}
             Node::Group(children) => {
                 split_cells(*rect, Direction::Vertical, children, visible, out);
+            }
+            Node::Pane(id) => {
+                if visible.contains(id) {
+                    out.insert(*id, *rect);
+                }
             }
         }
     }
