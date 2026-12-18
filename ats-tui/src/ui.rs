@@ -168,12 +168,24 @@ fn wrapped_rows(line: &str, width: usize) -> usize {
 fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
     match id {
         "prompt" => prompt_body(app),
-        "response" => Paragraph::new(app.response.join("\n")).wrap(Wrap { trim: false }),
+        "response" => {
+            let lines: Vec<Line<'a>> = app
+                .response
+                .iter()
+                .flat_map(|entry| entry.split('\n'))
+                .map(response_line)
+                .collect();
+            Paragraph::new(lines).wrap(Wrap { trim: false })
+        }
         "sessions" if app.sessions.is_empty() => Paragraph::new("(no sessions)"),
         "sessions" => Paragraph::new(app.sessions.join("\n")),
         // ids must match PANES entries; an unknown id renders blank
         _ => Paragraph::new(""),
     }
+}
+
+fn response_line(line: &str) -> Line<'_> {
+    Line::from(line)
 }
 
 pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> {
@@ -1101,5 +1113,45 @@ panes = [
         assert!(!buffer[(text_x, first_row + 2)]
             .modifier
             .contains(Modifier::REVERSED));
+    }
+
+    fn styled_parts(line: &str) -> Vec<(String, Option<Color>)> {
+        response_line(line)
+            .spans
+            .iter()
+            .map(|span| (span.content.to_string(), span.style.fg))
+            .collect()
+    }
+
+    #[test]
+    fn response_line_colors_command_token() {
+        assert_eq!(
+            styled_parts("> /stats"),
+            vec![
+                ("> ".to_string(), None),
+                ("/stats".to_string(), Some(Color::Green)),
+            ]
+        );
+    }
+
+    #[test]
+    fn response_line_colors_elapsed_and_ended_time() {
+        assert_eq!(
+            styled_parts("crawl_list for 9m 38s · done 06:12:01 PM"),
+            vec![
+                ("crawl_list for ".to_string(), None),
+                ("9m 38s".to_string(), Some(Color::Yellow)),
+                (" · ".to_string(), None),
+                ("done 06:12:01 PM".to_string(), Some(Color::Rgb(94, 0, 128))),
+            ]
+        );
+    }
+
+    #[test]
+    fn response_line_leaves_plain_text_unstyled() {
+        assert_eq!(
+            styled_parts("error: boom"),
+            vec![("error: boom".to_string(), None)]
+        );
     }
 }
