@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -184,8 +185,52 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
     }
 }
 
+const COMMAND_STYLE: Style = Style::new().fg(Color::Green);
+const ELAPSED_STYLE: Style = Style::new().fg(Color::Yellow);
+const ENDED_STYLE: Style = Style::new().fg(Color::Rgb(94, 0, 128));
+const ELAPSED_PREFIX: &str = " for ";
+const ENDED_SEPARATOR: &str = " · ";
+const ENDED_PREFIX: &str = "done ";
+
 fn response_line(line: &str) -> Line<'_> {
-    Line::from(line)
+    let mut spans = Vec::new();
+    let mut cursor = 0;
+    for (range, style) in highlight_ranges(line) {
+        if range.start > cursor {
+            spans.push(Span::raw(&line[cursor..range.start]));
+        }
+        spans.push(Span::styled(&line[range.clone()], style));
+        cursor = range.end;
+    }
+    if cursor < line.len() {
+        spans.push(Span::raw(&line[cursor..]));
+    }
+    Line::from(spans)
+}
+
+// Ranges are returned in order and never overlap; text outside them stays unstyled.
+fn highlight_ranges(line: &str) -> Vec<(Range<usize>, Style)> {
+    let mut ranges = Vec::new();
+    if let Some(body) = line.strip_prefix("> ") {
+        let start = line.len() - body.trim_start().len();
+        let end = line[start..]
+            .find(char::is_whitespace)
+            .map_or(line.len(), |i| start + i);
+        if line[start..end].starts_with('/') {
+            ranges.push((start..end, COMMAND_STYLE));
+        }
+    }
+    let ended = line
+        .rfind(ENDED_SEPARATOR)
+        .filter(|&sep| line[sep + ENDED_SEPARATOR.len()..].starts_with(ENDED_PREFIX));
+    if let Some(sep) = ended {
+        if let Some(for_at) = line[..sep].find(ELAPSED_PREFIX) {
+            let elapsed_start = for_at + ELAPSED_PREFIX.len();
+            ranges.push((elapsed_start..sep, ELAPSED_STYLE));
+        }
+        ranges.push((sep + ENDED_SEPARATOR.len()..line.len(), ENDED_STYLE));
+    }
+    ranges
 }
 
 pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> {
