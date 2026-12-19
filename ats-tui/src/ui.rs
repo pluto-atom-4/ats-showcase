@@ -185,9 +185,9 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
     }
 }
 
-const COMMAND_STYLE: Style = Style::new().fg(Color::Green);
+const COMMAND_STYLE: Style = Style::new().fg(Color::Cyan);
 const ELAPSED_STYLE: Style = Style::new().fg(Color::Yellow);
-const ENDED_STYLE: Style = Style::new().fg(Color::Rgb(94, 0, 128));
+const ENDED_STYLE: Style = Style::new().fg(Color::Magenta);
 const ELAPSED_PREFIX: &str = " for ";
 const ENDED_SEPARATOR: &str = " · ";
 const ENDED_PREFIX: &str = "done ";
@@ -1174,7 +1174,7 @@ panes = [
             styled_parts("> /stats"),
             vec![
                 ("> ".to_string(), None),
-                ("/stats".to_string(), Some(Color::Green)),
+                ("/stats".to_string(), Some(Color::Cyan)),
             ]
         );
     }
@@ -1187,7 +1187,7 @@ panes = [
                 ("crawl_list for ".to_string(), None),
                 ("9m 38s".to_string(), Some(Color::Yellow)),
                 (" · ".to_string(), None),
-                ("done 06:12:01 PM".to_string(), Some(Color::Rgb(94, 0, 128))),
+                ("done 06:12:01 PM".to_string(), Some(Color::Magenta)),
             ]
         );
     }
