@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -168,12 +169,68 @@ fn wrapped_rows(line: &str, width: usize) -> usize {
 fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
     match id {
         "prompt" => prompt_body(app),
-        "response" => Paragraph::new(app.response.join("\n")).wrap(Wrap { trim: false }),
+        "response" => {
+            let lines: Vec<Line<'a>> = app
+                .response
+                .iter()
+                .flat_map(|entry| entry.split('\n'))
+                .map(response_line)
+                .collect();
+            Paragraph::new(lines).wrap(Wrap { trim: false })
+        }
         "sessions" if app.sessions.is_empty() => Paragraph::new("(no sessions)"),
         "sessions" => Paragraph::new(app.sessions.join("\n")),
         // ids must match PANES entries; an unknown id renders blank
         _ => Paragraph::new(""),
     }
+}
+
+const COMMAND_STYLE: Style = Style::new().fg(Color::Green);
+const ELAPSED_STYLE: Style = Style::new().fg(Color::Yellow);
+const ENDED_STYLE: Style = Style::new().fg(Color::Rgb(94, 0, 128));
+const ELAPSED_PREFIX: &str = " for ";
+const ENDED_SEPARATOR: &str = " · ";
+const ENDED_PREFIX: &str = "done ";
+
+fn response_line(line: &str) -> Line<'_> {
+    let mut spans = Vec::new();
+    let mut cursor = 0;
+    for (range, style) in highlight_ranges(line) {
+        if range.start > cursor {
+            spans.push(Span::raw(&line[cursor..range.start]));
+        }
+        spans.push(Span::styled(&line[range.clone()], style));
+        cursor = range.end;
+    }
+    if cursor < line.len() {
+        spans.push(Span::raw(&line[cursor..]));
+    }
+    Line::from(spans)
+}
+
+// Ranges are returned in order and never overlap; text outside them stays unstyled.
+fn highlight_ranges(line: &str) -> Vec<(Range<usize>, Style)> {
+    let mut ranges = Vec::new();
+    if let Some(body) = line.strip_prefix("> ") {
+        let start = line.len() - body.trim_start().len();
+        let end = line[start..]
+            .find(char::is_whitespace)
+            .map_or(line.len(), |i| start + i);
+        if line[start..end].starts_with('/') {
+            ranges.push((start..end, COMMAND_STYLE));
+        }
+    }
+    let ended = line
+        .rfind(ENDED_SEPARATOR)
+        .filter(|&sep| line[sep + ENDED_SEPARATOR.len()..].starts_with(ENDED_PREFIX));
+    if let Some(sep) = ended {
+        if let Some(for_at) = line[..sep].find(ELAPSED_PREFIX) {
+            let elapsed_start = for_at + ELAPSED_PREFIX.len();
+            ranges.push((elapsed_start..sep, ELAPSED_STYLE));
+        }
+        ranges.push((sep + ENDED_SEPARATOR.len()..line.len(), ENDED_STYLE));
+    }
+    ranges
 }
 
 pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> {
@@ -1101,5 +1158,45 @@ panes = [
         assert!(!buffer[(text_x, first_row + 2)]
             .modifier
             .contains(Modifier::REVERSED));
+    }
+
+    fn styled_parts(line: &str) -> Vec<(String, Option<Color>)> {
+        response_line(line)
+            .spans
+            .iter()
+            .map(|span| (span.content.to_string(), span.style.fg))
+            .collect()
+    }
+
+    #[test]
+    fn response_line_colors_command_token() {
+        assert_eq!(
+            styled_parts("> /stats"),
+            vec![
+                ("> ".to_string(), None),
+                ("/stats".to_string(), Some(Color::Green)),
+            ]
+        );
+    }
+
+    #[test]
+    fn response_line_colors_elapsed_and_ended_time() {
+        assert_eq!(
+            styled_parts("crawl_list for 9m 38s · done 06:12:01 PM"),
+            vec![
+                ("crawl_list for ".to_string(), None),
+                ("9m 38s".to_string(), Some(Color::Yellow)),
+                (" · ".to_string(), None),
+                ("done 06:12:01 PM".to_string(), Some(Color::Rgb(94, 0, 128))),
+            ]
+        );
+    }
+
+    #[test]
+    fn response_line_leaves_plain_text_unstyled() {
+        assert_eq!(
+            styled_parts("error: boom"),
+            vec![("error: boom".to_string(), None)]
+        );
     }
 }
