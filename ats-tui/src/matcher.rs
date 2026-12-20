@@ -23,6 +23,23 @@ impl Matcher for NucleoMatcher {
     }
 }
 
+/// Placeholder matcher from dummy-rank: keeps every candidate in order, no highlights.
+#[cfg(feature = "matcher-dummy")]
+pub struct DummyMatcher;
+
+#[cfg(feature = "matcher-dummy")]
+impl Matcher for DummyMatcher {
+    fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch> {
+        dummy_rank::rank(query, candidates)
+            .into_iter()
+            .map(|m| RankedMatch {
+                index: m.index,
+                highlights: m.highlights,
+            })
+            .collect()
+    }
+}
+
 /// Case-insensitive substring match; keeps candidate order and does not score.
 pub struct SubstringMatcher;
 
@@ -74,6 +91,11 @@ fn build_nucleo() -> Box<dyn Matcher> {
     Box::new(NucleoMatcher)
 }
 
+#[cfg(feature = "matcher-dummy")]
+fn build_dummy() -> Box<dyn Matcher> {
+    Box::new(DummyMatcher)
+}
+
 fn build_substring() -> Box<dyn Matcher> {
     Box::new(SubstringMatcher)
 }
@@ -83,6 +105,11 @@ const REGISTRY: &[MatcherFactory] = &[
     MatcherFactory {
         name: "nucleo",
         build: build_nucleo,
+    },
+    #[cfg(feature = "matcher-dummy")]
+    MatcherFactory {
+        name: "dummy",
+        build: build_dummy,
     },
     MatcherFactory {
         name: "substring",
@@ -237,6 +264,39 @@ mod tests {
             msg.as_deref(),
             Some("unknown matcher `nucleo`, using substring")
         );
+    }
+
+    #[cfg(feature = "matcher-dummy")]
+    #[test]
+    fn dummy_matcher_returns_all_candidates_in_order_without_highlights() {
+        let c = stats_query_candidates();
+        let (m, msg) = build_matcher("dummy");
+        assert!(msg.is_none());
+        let out = m.rank("zz", &c);
+        assert_eq!(indices(&out), vec![0, 1]);
+        assert!(out.iter().all(|r| r.highlights.is_empty()));
+    }
+
+    #[cfg(feature = "matcher-dummy")]
+    #[test]
+    fn switching_dummy_to_nucleo_changes_results() {
+        let c = stats_query_candidates();
+        let (dummy, _) = build_matcher("dummy");
+        let dummy_out = dummy.rank("zz", &c);
+        let (nucleo, _) = build_matcher("nucleo");
+        let nucleo_out = nucleo.rank("zz", &c);
+        assert_ne!(indices(&dummy_out), indices(&nucleo_out));
+    }
+
+    #[cfg(feature = "matcher-dummy")]
+    #[test]
+    fn dummy_feature_keeps_default_matcher() {
+        let expected = if cfg!(feature = "matcher-nucleo") {
+            "nucleo"
+        } else {
+            "substring"
+        };
+        assert_eq!(DEFAULT_MATCHER, expected);
     }
 
     #[test]
