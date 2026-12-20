@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::history::PromptHistory;
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
-use crate::matcher::{Matcher, NucleoMatcher, RankedMatch};
+use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
@@ -245,7 +245,7 @@ pub struct App {
 impl Default for App {
     fn default() -> Self {
         let mut app = Self {
-            matcher: Box::new(NucleoMatcher),
+            matcher: build_matcher(DEFAULT_MATCHER).0,
             focus: Focus::default(),
             prompt: String::new(),
             cursor: 0,

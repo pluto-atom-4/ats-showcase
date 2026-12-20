@@ -307,14 +307,14 @@ fn deserialize_log_level<'de, D: Deserializer<'de>>(deserializer: D) -> Result<S
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct SuggestConfig {
-    /// Unknown names fall back to nucleo in `matcher::build_matcher`, not here.
+    /// Unknown names fall back to DEFAULT_MATCHER in matcher::build_matcher.
     pub matcher: String,
 }
 
 impl Default for SuggestConfig {
     fn default() -> Self {
         Self {
-            matcher: "nucleo".to_string(),
+            matcher: crate::matcher::DEFAULT_MATCHER.to_string(),
         }
     }
 }
@@ -898,7 +898,7 @@ mod tests {
                 layout: Some(LayoutSection::builtin()),
                 borders: Borders::Lines,
                 suggest: SuggestConfig {
-                    matcher: "nucleo".to_string(),
+                    matcher: crate::matcher::DEFAULT_MATCHER.to_string(),
                 },
                 keys: KeysConfig::default(),
                 log: LogConfig::default(),
@@ -983,7 +983,10 @@ mod tests {
 
     #[test]
     fn suggest_matcher_defaults_to_nucleo() {
-        assert_eq!(Config::default().suggest.matcher, "nucleo");
+        assert_eq!(
+            Config::default().suggest.matcher,
+            crate::matcher::DEFAULT_MATCHER
+        );
     }
 
     #[test]
@@ -1001,7 +1004,7 @@ mod tests {
     #[test]
     fn suggest_section_without_matcher_key_is_nucleo() {
         let config: Config = toml::from_str("[suggest]\n").unwrap();
-        assert_eq!(config.suggest.matcher, "nucleo");
+        assert_eq!(config.suggest.matcher, crate::matcher::DEFAULT_MATCHER);
     }
 
     #[test]
