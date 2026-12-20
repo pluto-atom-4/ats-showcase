@@ -5,18 +5,6 @@ pub struct RankedMatch {
     pub highlights: Vec<usize>,
 }
 
-pub trait Matcher {
-    fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch>;
-}
-
-pub struct NucleoMatcher;
-
-impl Matcher for NucleoMatcher {
-    fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch> {
-        rank(query, candidates)
-    }
-}
-
 /// Returns the matching candidates, best score first, ties by original index.
 pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
     let mut matcher = NucleoEngine::new(Config::DEFAULT);
@@ -31,7 +19,7 @@ pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
             indices.clear();
             let haystack = Utf32Str::new(candidate, &mut haystack_buf);
             let score = matcher.fuzzy_indices(haystack, needle, &mut indices)?;
-            // Char indices equal columns only because candidates are ASCII; non-ASCII needs a column map.
+            // Char indices are columns only for ASCII candidates; non-ASCII needs a column map.
             let mut highlights: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
             highlights.sort_unstable();
             Some((score, RankedMatch { index, highlights }))
@@ -54,20 +42,9 @@ mod tests {
     }
 
     #[test]
-    fn nucleo_matcher_delegates_to_suggest_rank() {
-        let c = stats_query_candidates();
-        let via_trait = NucleoMatcher.rank("qu", &c);
-        let direct = rank("qu", &c);
-        assert_eq!(indices(&via_trait), indices(&direct));
-        for (a, b) in via_trait.iter().zip(&direct) {
-            assert_eq!(a.highlights, b.highlights);
-        }
-    }
-
-    #[test]
     fn build_matcher_nucleo_is_fuzzy_without_message() {
         let c = stats_query_candidates();
-        assert_eq!(indices(&NucleoMatcher.rank("qy", &c)), vec![1]);
+        assert_eq!(indices(&rank("qy", &c)), vec![1]);
     }
 
     #[test]
