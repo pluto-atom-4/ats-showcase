@@ -2069,6 +2069,18 @@ mod tests {
         assert_eq!(app.candidates[list.matches[0].index], "stats");
     }
 
+    #[cfg(not(feature = "matcher-nucleo"))]
+    #[test]
+    fn substring_default_keeps_exact_substring_hit_first() {
+        let mut app = App::default();
+        for _ in 0..5 {
+            submit_line(&mut app, "/xstats");
+        }
+        type_line(&mut app, "/stats");
+        let list = app.suggestions.as_ref().expect("substring hit");
+        assert_eq!(app.candidates[list.matches[0].index], "stats");
+    }
+
     fn substring_app() -> App {
         App {
             matcher: Box::new(crate::matcher::SubstringMatcher),
