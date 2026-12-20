@@ -1,5 +1,5 @@
 # Chords: optional modifiers (alt, ctrl, shift) joined by "+", then one key:
-# a printable ASCII character, or esc, tab, backspace, enter. Case-insensitive.
+# a visible ASCII character (no space), or esc, tab, backspace, enter. Case-insensitive.
 # Reserved and rejected: Ctrl+C, Alt+q, Alt+0-9 (except each pane's own default below), Esc,
 # Backspace, Tab (except Shift+Tab), plain or Shift-only Enter, and plain or Shift+non-letter
 # characters (they type into the prompt).
@@ -16,16 +16,14 @@
 [log]
 level = "info"
 path = "ats-tui.log"
-# [log]
-# level = "info"
-# path = "ats-tui.log"
 
 # Two-pane layout: `response` then `prompt`, sizes sum to 100; omitted panes are not drawn.
 # [layout]
 # direction = "horizontal"
 # panes = [{ name = "response", size = 70 }, { name = "prompt", size = 30 }]
-# borders = "lines" (default, box borders) or "contrast" (prompt gets horizontal rules above/below, no vertical glyphs, so mouse selection copies only text)
+# borders = "lines"   # or "contrast": prompt gets horizontal rules above/below, no vertical glyphs, so mouse selection copies only text
 
-# Suggestion matcher: "nucleo" (fuzzy, default) or "substring"; unknown names fall back to nucleo.
+# Suggestion matcher: "nucleo" with the default matcher-nucleo feature, else "substring".
+# Unknown names fall back to that same default.
 # [suggest]
 # matcher = "nucleo"
