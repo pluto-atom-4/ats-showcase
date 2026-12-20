@@ -1,9 +1,6 @@
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
-pub struct RankedMatch {
-    pub index: usize,
-    pub highlights: Vec<usize>,
-}
+pub use crate::matcher::RankedMatch;
 
 /// Returns the matching candidates, best score first, ties by original index.
 pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
@@ -30,13 +27,9 @@ pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
 }
 
 #[cfg(test)]
-pub(crate) fn stats_query_candidates() -> Vec<String> {
-    vec!["stats".to_string(), "query".to_string()]
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::matcher::stats_query_candidates;
 
     #[test]
     fn qu_ranks_query_first() {
