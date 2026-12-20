@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
     # ats-tui/ is covered by rust.yml and mcp-server/ by mcp-server.yml; required check Quality Assurance (3.12) does not report for changes only there
-    paths-ignore: ["ats-tui/**", "mcp-server/**"]
+    paths-ignore: ["ats-tui/**", "mcp-server/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
   # No paths-ignore on pull_request: required check Quality Assurance (3.12) must report on every PR.
   pull_request:
     branches: [main, develop]
@@ -43,10 +43,11 @@ jobs:
             if [ -n "$changed" ]; then
               core=false
               poc=false
-              # Case order matters: .github/instructions/*.md precedes .github/* (which precedes *.md); specific files precede tests/* and docs.
+              # Case order matters: .github/instructions/*.md precedes .github/* (which precedes *.md); rust/mcp-server workflow files and rust-toolchain.toml are no-ops ahead of .github/*; specific files precede tests/* and docs.
               while IFS= read -r path; do
                 case "$path" in
                   .github/instructions/*.md) ;;
+                  .github/workflows/mcp-server.yml|.github/workflows/rust.yml|rust-toolchain.toml) ;;
                   .github/*|.claude/scripts/*|pyproject.toml|uv.lock|.pre-commit-config.yaml|tests/conftest.py|conftest.py|tests/__init__.py|.python-version|scripts/*)
                     core=true; poc=true ;;
                   tests/poc/fixtures/raw_job_description.md)
