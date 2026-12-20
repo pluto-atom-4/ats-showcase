@@ -1,7 +1,3 @@
-#[cfg(feature = "matcher-nucleo")]
-#[path = "suggest.rs"]
-mod suggest;
-
 pub struct RankedMatch {
     pub index: usize,
     pub highlights: Vec<usize>,
@@ -17,7 +13,13 @@ pub struct NucleoMatcher;
 #[cfg(feature = "matcher-nucleo")]
 impl Matcher for NucleoMatcher {
     fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch> {
-        suggest::rank(query, candidates)
+        nucleo_rank::rank(query, candidates)
+            .into_iter()
+            .map(|m| RankedMatch {
+                index: m.index,
+                highlights: m.highlights,
+            })
+            .collect()
     }
 }
 
@@ -128,11 +130,12 @@ mod tests {
 
     #[cfg(feature = "matcher-nucleo")]
     #[test]
-    fn nucleo_matcher_delegates_to_suggest_rank() {
+    fn nucleo_matcher_delegates_to_nucleo_rank() {
         let c = stats_query_candidates();
         let via_trait = NucleoMatcher.rank("qu", &c);
-        let direct = suggest::rank("qu", &c);
-        assert_eq!(indices(&via_trait), indices(&direct));
+        let direct = nucleo_rank::rank("qu", &c);
+        let direct_indices: Vec<usize> = direct.iter().map(|m| m.index).collect();
+        assert_eq!(indices(&via_trait), direct_indices);
         for (a, b) in via_trait.iter().zip(&direct) {
             assert_eq!(a.highlights, b.highlights);
         }

@@ -1,0 +1,9 @@
+[package]
+name = "nucleo-rank"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# Exact pin: ranking scores must stay identical across upgrades.
+nucleo-matcher = "=0.3.1"

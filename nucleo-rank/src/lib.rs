@@ -1,10 +1,13 @@
-use nucleo_matcher::{Config, Matcher, Utf32Str};
+use nucleo_matcher::{Config, Matcher as NucleoEngine, Utf32Str};
 
-use crate::matcher::RankedMatch;
+pub struct RankedMatch {
+    pub index: usize,
+    pub highlights: Vec<usize>,
+}
 
 /// Returns the matching candidates, best score first, ties by original index.
 pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
-    let mut matcher = Matcher::new(Config::DEFAULT);
+    let mut matcher = NucleoEngine::new(Config::DEFAULT);
     let mut needle_buf = Vec::new();
     let needle = Utf32Str::new(query, &mut needle_buf);
     let mut haystack_buf = Vec::new();
@@ -16,7 +19,7 @@ pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
             indices.clear();
             let haystack = Utf32Str::new(candidate, &mut haystack_buf);
             let score = matcher.fuzzy_indices(haystack, needle, &mut indices)?;
-            // Char indices equal columns only because candidates are ASCII; non-ASCII needs a column map.
+            // Char indices are columns only for ASCII candidates; non-ASCII needs a column map.
             let mut highlights: Vec<usize> = indices.iter().map(|&i| i as usize).collect();
             highlights.sort_unstable();
             Some((score, RankedMatch { index, highlights }))
@@ -29,7 +32,20 @@ pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::matcher::stats_query_candidates;
+
+    fn stats_query_candidates() -> Vec<String> {
+        vec!["stats".to_string(), "query".to_string()]
+    }
+
+    fn indices(out: &[RankedMatch]) -> Vec<usize> {
+        out.iter().map(|m| m.index).collect()
+    }
+
+    #[test]
+    fn rank_fuzzy_match_returns_only_query_candidate() {
+        let c = stats_query_candidates();
+        assert_eq!(indices(&rank("qy", &c)), vec![1]);
+    }
 
     #[test]
     fn qu_ranks_query_first() {
