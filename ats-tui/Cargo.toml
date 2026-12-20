@@ -20,4 +20,6 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 termwright = { version = "=0.2.0", optional = true }
 
 [features]
+default = ["matcher-nucleo"]
+matcher-nucleo = []
 e2e = ["dep:termwright"]
