@@ -1,6 +1,6 @@
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
-pub use crate::matcher::RankedMatch;
+use crate::matcher::RankedMatch;
 
 /// Returns the matching candidates, best score first, ties by original index.
 pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {

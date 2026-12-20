@@ -6,9 +6,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::history::PromptHistory;
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
-use crate::matcher::{Matcher, NucleoMatcher};
+use crate::matcher::{Matcher, NucleoMatcher, RankedMatch};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
-use crate::suggest;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
 use serde_json::Value;
@@ -186,7 +185,7 @@ Help window: Esc close, Up/Down/PageUp/PageDown scroll",
 }
 
 pub struct Suggestions {
-    pub matches: Vec<suggest::RankedMatch>,
+    pub matches: Vec<RankedMatch>,
     pub selected: usize,
 }
 

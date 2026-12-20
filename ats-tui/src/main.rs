@@ -5,7 +5,6 @@ mod keylog;
 mod matcher;
 mod mcp_client;
 mod mcp_envelope;
-mod suggest;
 mod tool_catalog;
 mod ui;
 
@@ -596,7 +595,10 @@ mod tests {
         build_matcher_with_startup(&config.suggest.matcher, &mut startup);
         assert_eq!(
             startup,
-            vec!["unknown matcher `foo`, using nucleo".to_owned()]
+            vec![format!(
+                "unknown matcher `foo`, using {}",
+                matcher::DEFAULT_MATCHER
+            )]
         );
         std::fs::remove_dir_all(path.parent().unwrap()).expect("cleanup");
     }
