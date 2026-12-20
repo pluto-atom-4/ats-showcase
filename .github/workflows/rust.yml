@@ -3,10 +3,10 @@ name: Rust CI
 on:
   pull_request:
     branches: [main]
-    paths: ["ats-tui/**", "nucleo-rank/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
+    paths: ["ats-tui/**", "nucleo-rank/**", "dummy-rank/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
   push:
     branches: [main]
-    paths: ["ats-tui/**", "nucleo-rank/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
+    paths: ["ats-tui/**", "nucleo-rank/**", "dummy-rank/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
 
 permissions:
   contents: read
@@ -70,6 +70,10 @@ jobs:
         working-directory: ats-tui
         run: cargo test --locked --no-default-features -- matcher app config
 
+      - name: Test (matcher-dummy switch)
+        working-directory: ats-tui
+        run: cargo test --locked --features matcher-dummy -- matcher
+
   nucleo-rank:
     name: nucleo-rank (fmt, clippy, test)
     runs-on: ubuntu-latest
@@ -99,4 +103,35 @@ jobs:
 
       - name: Test
         working-directory: nucleo-rank
+        run: cargo test --locked
+
+  dummy-rank:
+    name: dummy-rank (fmt, clippy, test)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            dummy-rank/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', 'dummy-rank/Cargo.lock') }}
+
+      - name: Format check
+        working-directory: dummy-rank
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: dummy-rank
+        run: cargo clippy --locked -- -D warnings
+
+      - name: Test
+        working-directory: dummy-rank
         run: cargo test --locked

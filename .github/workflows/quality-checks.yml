@@ -3,8 +3,8 @@ name: Code Quality Checks
 on:
   push:
     branches: [main, develop]
-    # ats-tui/ and nucleo-rank/ are covered by rust.yml; mcp-server/ by mcp-server.yml. Required check Quality Assurance (3.12) does not report for changes only there
-    paths-ignore: ["ats-tui/**", "nucleo-rank/**", "mcp-server/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
+    # ats-tui/, nucleo-rank/ and dummy-rank/ are covered by rust.yml; mcp-server/ by mcp-server.yml. Required check Quality Assurance (3.12) does not report for changes only there
+    paths-ignore: ["ats-tui/**", "nucleo-rank/**", "dummy-rank/**", "mcp-server/**", "rust-toolchain.toml", ".github/workflows/rust.yml"]
   # No paths-ignore on pull_request: required check Quality Assurance (3.12) must report on every PR.
   pull_request:
     branches: [main, develop]
@@ -63,7 +63,7 @@ jobs:
                   tests/*)
                     core=true ;;
                   *.md|docs/*|LICENSE*|.claude/*|.secrets.baseline) ;;
-                  ats-tui/*|nucleo-rank/*|mcp-server/*|.gitignore) ;;
+                  ats-tui/*|nucleo-rank/*|dummy-rank/*|mcp-server/*|.gitignore) ;;
                   *)
                     core=true ;;
                 esac
