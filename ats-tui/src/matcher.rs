@@ -1,4 +1,5 @@
-use crate::suggest;
+#[path = "suggest.rs"]
+mod suggest;
 
 pub struct RankedMatch {
     pub index: usize,
@@ -53,14 +54,50 @@ fn chars_eq(a: char, b: char) -> bool {
     a.to_lowercase().eq(b.to_lowercase())
 }
 
+pub const DEFAULT_MATCHER: &str = "nucleo";
+
+pub struct MatcherFactory {
+    pub name: &'static str,
+    pub build: fn() -> Box<dyn Matcher>,
+}
+
+fn build_nucleo() -> Box<dyn Matcher> {
+    Box::new(NucleoMatcher)
+}
+
+fn build_substring() -> Box<dyn Matcher> {
+    Box::new(SubstringMatcher)
+}
+
+const REGISTRY: &[MatcherFactory] = &[
+    MatcherFactory {
+        name: "nucleo",
+        build: build_nucleo,
+    },
+    MatcherFactory {
+        name: "substring",
+        build: build_substring,
+    },
+];
+
+pub fn registry() -> &'static [MatcherFactory] {
+    REGISTRY
+}
+
+fn lookup(name: &str) -> Option<&'static MatcherFactory> {
+    registry().iter().find(|factory| factory.name == name)
+}
+
 pub fn build_matcher(name: &str) -> (Box<dyn Matcher>, Option<String>) {
-    match name {
-        "nucleo" => (Box::new(NucleoMatcher), None),
-        "substring" => (Box::new(SubstringMatcher), None),
-        other => (
-            Box::new(NucleoMatcher),
-            Some(format!("unknown matcher `{other}`, using nucleo")),
-        ),
+    match lookup(name) {
+        Some(factory) => ((factory.build)(), None),
+        None => {
+            let fallback = lookup(DEFAULT_MATCHER).expect("default matcher is registered");
+            (
+                (fallback.build)(),
+                Some(format!("unknown matcher `{name}`, using {DEFAULT_MATCHER}")),
+            )
+        }
     }
 }
 
@@ -153,6 +190,24 @@ mod tests {
         assert_eq!(
             msg.as_deref(),
             Some("unknown matcher `bogus`, using nucleo")
+        );
+        assert_eq!(indices(&m.rank("qy", &c)), vec![1]);
+    }
+
+    #[test]
+    fn registry_lists_substring_and_default() {
+        let names: Vec<&str> = registry().iter().map(|f| f.name).collect();
+        assert!(names.contains(&"substring"));
+        assert!(names.contains(&DEFAULT_MATCHER));
+    }
+
+    #[test]
+    fn build_matcher_unknown_uses_default_matcher_name() {
+        let c = stats_query_candidates();
+        let (m, msg) = build_matcher("bogus");
+        assert_eq!(
+            msg,
+            Some(format!("unknown matcher `bogus`, using {DEFAULT_MATCHER}"))
         );
         assert_eq!(indices(&m.rank("qy", &c)), vec![1]);
     }
