@@ -1,4 +1,4 @@
-#[cfg(feature = "matcher-nucleo")]
+#[cfg(all(test, feature = "matcher-nucleo"))]
 #[path = "suggest.rs"]
 mod suggest;
 
@@ -17,7 +17,13 @@ pub struct NucleoMatcher;
 #[cfg(feature = "matcher-nucleo")]
 impl Matcher for NucleoMatcher {
     fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch> {
-        suggest::rank(query, candidates)
+        nucleo_rank::rank(query, candidates)
+            .into_iter()
+            .map(|m| RankedMatch {
+                index: m.index,
+                highlights: m.highlights,
+            })
+            .collect()
     }
 }
 
