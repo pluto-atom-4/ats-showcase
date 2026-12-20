@@ -1,4 +1,9 @@
-use crate::suggest::{self, RankedMatch};
+use crate::suggest;
+
+pub struct RankedMatch {
+    pub index: usize,
+    pub highlights: Vec<usize>,
+}
 
 pub trait Matcher {
     fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch>;
@@ -60,6 +65,11 @@ pub fn build_matcher(name: &str) -> (Box<dyn Matcher>, Option<String>) {
 }
 
 #[cfg(test)]
+pub(crate) fn stats_query_candidates() -> Vec<String> {
+    vec!["stats".to_string(), "query".to_string()]
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -73,7 +83,7 @@ mod tests {
 
     #[test]
     fn nucleo_matcher_delegates_to_suggest_rank() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         let via_trait = NucleoMatcher.rank("qu", &c);
         let direct = suggest::rank("qu", &c);
         assert_eq!(indices(&via_trait), indices(&direct));
@@ -92,7 +102,7 @@ mod tests {
 
     #[test]
     fn substring_miss_returns_empty() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         assert!(SubstringMatcher.rank("zz", &c).is_empty());
     }
 
@@ -107,13 +117,13 @@ mod tests {
 
     #[test]
     fn substring_rejects_fuzzy_only_match() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         assert!(SubstringMatcher.rank("qy", &c).is_empty());
     }
 
     #[test]
     fn substring_empty_query_matches_all_without_highlights() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         let out = SubstringMatcher.rank("", &c);
         assert_eq!(indices(&out), vec![0, 1]);
         assert!(out.iter().all(|m| m.highlights.is_empty()));
@@ -121,7 +131,7 @@ mod tests {
 
     #[test]
     fn build_matcher_nucleo_is_fuzzy_without_message() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         let (m, msg) = build_matcher("nucleo");
         assert!(msg.is_none());
         assert_eq!(indices(&m.rank("qy", &c)), vec![1]);
@@ -129,7 +139,7 @@ mod tests {
 
     #[test]
     fn build_matcher_substring_is_strict_without_message() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         let (m, msg) = build_matcher("substring");
         assert!(msg.is_none());
         assert!(m.rank("qy", &c).is_empty());
@@ -138,7 +148,7 @@ mod tests {
 
     #[test]
     fn build_matcher_unknown_falls_back_to_nucleo_with_message() {
-        let c = suggest::stats_query_candidates();
+        let c = stats_query_candidates();
         let (m, msg) = build_matcher("bogus");
         assert_eq!(
             msg.as_deref(),
