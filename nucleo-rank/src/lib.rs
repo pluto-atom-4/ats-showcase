@@ -42,7 +42,7 @@ mod tests {
     }
 
     #[test]
-    fn build_matcher_nucleo_is_fuzzy_without_message() {
+    fn rank_fuzzy_match_returns_only_query_candidate() {
         let c = stats_query_candidates();
         assert_eq!(indices(&rank("qy", &c)), vec![1]);
     }
