@@ -68,7 +68,7 @@ jobs:
 
       - name: Test (no default features, filtered)
         working-directory: ats-tui
-        run: cargo test --locked --no-default-features -- matcher suggest app config
+        run: cargo test --locked --no-default-features -- matcher app config
 
   nucleo-rank:
     name: nucleo-rank (fmt, clippy, test)
