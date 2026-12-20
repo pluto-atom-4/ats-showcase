@@ -5,5 +5,5 @@ edition = "2021"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-# Exact pin: must match ats-tui so ranking scores stay identical.
+# Exact pin: ranking scores must stay identical across upgrades.
 nucleo-matcher = "=0.3.1"
