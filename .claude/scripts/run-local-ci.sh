@@ -54,6 +54,9 @@ MCP_MYPY_LOG="$LOG_DIR/mcp-mypy.log"
 ATS_TUI_FMT_LOG="$LOG_DIR/ats-tui-fmt.log"
 ATS_TUI_CLIPPY_LOG="$LOG_DIR/ats-tui-clippy.log"
 ATS_TUI_TEST_LOG="$LOG_DIR/ats-tui-test.log"
+NUCLEO_RANK_FMT_LOG="$LOG_DIR/nucleo-rank-fmt.log"
+NUCLEO_RANK_CLIPPY_LOG="$LOG_DIR/nucleo-rank-clippy.log"
+NUCLEO_RANK_TEST_LOG="$LOG_DIR/nucleo-rank-test.log"
 
 if [ "$RUN_TESTS" = true ]; then
     TOTAL_STEPS=4
@@ -195,6 +198,33 @@ if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- ats-tui/)" ]; then
             exit 1
         fi
         echo "✅ ats-tui cargo checks passed"
+        echo
+    fi
+fi
+
+# nucleo-rank/ is a standalone Rust crate; same skip rule as ats-tui/
+if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- nucleo-rank/)" ]; then
+    if ! command -v cargo &> /dev/null; then
+        echo "⚠️  nucleo-rank/ changed but cargo not found; skipping nucleo-rank checks"
+        echo
+    else
+        echo "🦀 nucleo-rank/ changed: running cargo checks..."
+        if ! (cd nucleo-rank && cargo fmt --check) > "$NUCLEO_RANK_FMT_LOG" 2>&1; then
+            echo "❌ nucleo-rank cargo fmt failed"
+            cat "$NUCLEO_RANK_FMT_LOG"
+            exit 1
+        fi
+        if ! (cd nucleo-rank && cargo clippy --locked -- -D warnings) > "$NUCLEO_RANK_CLIPPY_LOG" 2>&1; then
+            echo "❌ nucleo-rank clippy failed"
+            cat "$NUCLEO_RANK_CLIPPY_LOG"
+            exit 1
+        fi
+        if ! (cd nucleo-rank && cargo test --locked) > "$NUCLEO_RANK_TEST_LOG" 2>&1; then
+            echo "❌ nucleo-rank cargo test failed"
+            cat "$NUCLEO_RANK_TEST_LOG"
+            exit 1
+        fi
+        echo "✅ nucleo-rank cargo checks passed"
         echo
     fi
 fi
