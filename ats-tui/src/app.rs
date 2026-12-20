@@ -1798,12 +1798,21 @@ mod tests {
         assert!(app.suggestions.is_none());
     }
 
+    #[cfg(feature = "matcher-nucleo")]
     #[test]
     fn default_app_ranks_suggestions_with_nucleo_fuzzy() {
         let mut app = App::default();
         type_line(&mut app, "qy");
         let list = app.suggestions.as_ref().expect("fuzzy hit");
         assert_eq!(list.matches[0].index, 1);
+    }
+
+    #[cfg(not(feature = "matcher-nucleo"))]
+    #[test]
+    fn default_app_rejects_fuzzy_only_prompt_without_nucleo() {
+        let mut app = App::default();
+        type_line(&mut app, "qy");
+        assert!(app.suggestions.is_none());
     }
 
     fn submit_line(app: &mut App, line: &str) {
@@ -2048,6 +2057,7 @@ mod tests {
         assert!(app.submit_counts.is_empty());
     }
 
+    #[cfg(feature = "matcher-nucleo")]
     #[test]
     fn better_fuzzy_match_beats_high_submit_count() {
         let mut app = App::default();
@@ -2056,6 +2066,18 @@ mod tests {
         }
         type_line(&mut app, "/stats");
         let list = app.suggestions.as_ref().expect("fuzzy hit");
+        assert_eq!(app.candidates[list.matches[0].index], "stats");
+    }
+
+    #[cfg(not(feature = "matcher-nucleo"))]
+    #[test]
+    fn substring_default_keeps_exact_substring_hit_first() {
+        let mut app = App::default();
+        for _ in 0..5 {
+            submit_line(&mut app, "/xstats");
+        }
+        type_line(&mut app, "/stats");
+        let list = app.suggestions.as_ref().expect("substring hit");
         assert_eq!(app.candidates[list.matches[0].index], "stats");
     }
 

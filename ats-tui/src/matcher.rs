@@ -1,3 +1,4 @@
+#[cfg(feature = "matcher-nucleo")]
 #[path = "suggest.rs"]
 mod suggest;
 
@@ -10,8 +11,10 @@ pub trait Matcher {
     fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch>;
 }
 
+#[cfg(feature = "matcher-nucleo")]
 pub struct NucleoMatcher;
 
+#[cfg(feature = "matcher-nucleo")]
 impl Matcher for NucleoMatcher {
     fn rank(&self, query: &str, candidates: &[String]) -> Vec<RankedMatch> {
         suggest::rank(query, candidates)
@@ -54,13 +57,17 @@ fn chars_eq(a: char, b: char) -> bool {
     a.to_lowercase().eq(b.to_lowercase())
 }
 
+#[cfg(feature = "matcher-nucleo")]
 pub const DEFAULT_MATCHER: &str = "nucleo";
+#[cfg(not(feature = "matcher-nucleo"))]
+pub const DEFAULT_MATCHER: &str = "substring";
 
 pub struct MatcherFactory {
     pub name: &'static str,
     pub build: fn() -> Box<dyn Matcher>,
 }
 
+#[cfg(feature = "matcher-nucleo")]
 fn build_nucleo() -> Box<dyn Matcher> {
     Box::new(NucleoMatcher)
 }
@@ -70,6 +77,7 @@ fn build_substring() -> Box<dyn Matcher> {
 }
 
 const REGISTRY: &[MatcherFactory] = &[
+    #[cfg(feature = "matcher-nucleo")]
     MatcherFactory {
         name: "nucleo",
         build: build_nucleo,
@@ -118,6 +126,7 @@ mod tests {
         out.iter().map(|m| m.index).collect()
     }
 
+    #[cfg(feature = "matcher-nucleo")]
     #[test]
     fn nucleo_matcher_delegates_to_suggest_rank() {
         let c = stats_query_candidates();
@@ -166,6 +175,7 @@ mod tests {
         assert!(out.iter().all(|m| m.highlights.is_empty()));
     }
 
+    #[cfg(feature = "matcher-nucleo")]
     #[test]
     fn build_matcher_nucleo_is_fuzzy_without_message() {
         let c = stats_query_candidates();
@@ -183,6 +193,7 @@ mod tests {
         assert_eq!(indices(&m.rank("ery", &c)), vec![1]);
     }
 
+    #[cfg(feature = "matcher-nucleo")]
     #[test]
     fn build_matcher_unknown_falls_back_to_nucleo_with_message() {
         let c = stats_query_candidates();
@@ -201,14 +212,36 @@ mod tests {
         assert!(names.contains(&DEFAULT_MATCHER));
     }
 
+    #[cfg(feature = "matcher-nucleo")]
+    #[test]
+    fn default_matcher_is_nucleo_with_feature() {
+        assert_eq!(DEFAULT_MATCHER, "nucleo");
+        let c = stats_query_candidates();
+        let (m, _) = build_matcher(DEFAULT_MATCHER);
+        assert_eq!(indices(&m.rank("qy", &c)), vec![1]);
+    }
+
+    #[cfg(not(feature = "matcher-nucleo"))]
+    #[test]
+    fn default_matcher_is_substring_without_feature() {
+        assert_eq!(DEFAULT_MATCHER, "substring");
+        let c = stats_query_candidates();
+        let (m, msg) = build_matcher(DEFAULT_MATCHER);
+        assert!(msg.is_none());
+        assert!(m.rank("qy", &c).is_empty());
+        let (_, msg) = build_matcher("nucleo");
+        assert_eq!(
+            msg.as_deref(),
+            Some("unknown matcher `nucleo`, using substring")
+        );
+    }
+
     #[test]
     fn build_matcher_unknown_uses_default_matcher_name() {
-        let c = stats_query_candidates();
-        let (m, msg) = build_matcher("bogus");
+        let (_, msg) = build_matcher("bogus");
         assert_eq!(
             msg,
             Some(format!("unknown matcher `bogus`, using {DEFAULT_MATCHER}"))
         );
-        assert_eq!(indices(&m.rank("qy", &c)), vec![1]);
     }
 }
