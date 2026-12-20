@@ -51,6 +51,9 @@ MYPY_LOG="$LOG_DIR/mypy.log"
 PYTEST_LOG="$LOG_DIR/pytest.log"
 MCP_RUFF_LOG="$LOG_DIR/mcp-ruff.log"
 MCP_MYPY_LOG="$LOG_DIR/mcp-mypy.log"
+ATS_TUI_FMT_LOG="$LOG_DIR/ats-tui-fmt.log"
+ATS_TUI_CLIPPY_LOG="$LOG_DIR/ats-tui-clippy.log"
+ATS_TUI_TEST_LOG="$LOG_DIR/ats-tui-test.log"
 
 if [ "$RUN_TESTS" = true ]; then
     TOTAL_STEPS=4
@@ -167,6 +170,33 @@ if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- mcp-server/)" ]; then
     fi
     echo "✅ mcp-server checks passed"
     echo
+fi
+
+# ats-tui/ is a Rust crate; cargo absent locally skips rather than fails
+if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- ats-tui/)" ]; then
+    if ! command -v cargo &> /dev/null; then
+        echo "⚠️  ats-tui/ changed but cargo not found; skipping ats-tui checks"
+        echo
+    else
+        echo "🦀 ats-tui/ changed: running cargo checks..."
+        if ! (cd ats-tui && cargo fmt --check) > "$ATS_TUI_FMT_LOG" 2>&1; then
+            echo "❌ ats-tui cargo fmt failed"
+            cat "$ATS_TUI_FMT_LOG"
+            exit 1
+        fi
+        if ! (cd ats-tui && cargo clippy --locked -- -D warnings) > "$ATS_TUI_CLIPPY_LOG" 2>&1; then
+            echo "❌ ats-tui clippy failed"
+            cat "$ATS_TUI_CLIPPY_LOG"
+            exit 1
+        fi
+        if ! (cd ats-tui && cargo test --locked) > "$ATS_TUI_TEST_LOG" 2>&1; then
+            echo "❌ ats-tui cargo test failed"
+            cat "$ATS_TUI_TEST_LOG"
+            exit 1
+        fi
+        echo "✅ ats-tui cargo checks passed"
+        echo
+    fi
 fi
 
 # Final summary
