@@ -130,7 +130,7 @@ mod tests {
 
     #[cfg(feature = "matcher-nucleo")]
     #[test]
-    fn nucleo_matcher_delegates_to_suggest_rank() {
+    fn nucleo_matcher_delegates_to_nucleo_rank() {
         let c = stats_query_candidates();
         let via_trait = NucleoMatcher.rank("qu", &c);
         let direct = nucleo_rank::rank("qu", &c);
