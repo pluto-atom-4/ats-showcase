@@ -180,7 +180,6 @@ dependencies = [
  "crossterm",
  "fern",
  "log",
- "nucleo-matcher",
  "nucleo-rank",
  "ratatui",
  "rmcp",
