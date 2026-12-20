@@ -24,6 +24,7 @@ path = "ats-tui.log"
 # borders = "lines"   # or "contrast": prompt gets horizontal rules above/below, no vertical glyphs, so mouse selection copies only text
 
 # Suggestion matcher: "nucleo" with the default matcher-nucleo feature, else "substring".
+# "dummy" is available only with --features matcher-dummy (test-only; returns all candidates unranked).
 # Unknown names fall back to that same default.
 # [suggest]
 # matcher = "nucleo"

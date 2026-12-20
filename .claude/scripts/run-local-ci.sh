@@ -57,6 +57,9 @@ ATS_TUI_TEST_LOG="$LOG_DIR/ats-tui-test.log"
 NUCLEO_RANK_FMT_LOG="$LOG_DIR/nucleo-rank-fmt.log"
 NUCLEO_RANK_CLIPPY_LOG="$LOG_DIR/nucleo-rank-clippy.log"
 NUCLEO_RANK_TEST_LOG="$LOG_DIR/nucleo-rank-test.log"
+DUMMY_RANK_FMT_LOG="$LOG_DIR/dummy-rank-fmt.log"
+DUMMY_RANK_CLIPPY_LOG="$LOG_DIR/dummy-rank-clippy.log"
+DUMMY_RANK_TEST_LOG="$LOG_DIR/dummy-rank-test.log"
 
 if [ "$RUN_TESTS" = true ]; then
     TOTAL_STEPS=4
@@ -225,6 +228,33 @@ if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- nucleo-rank/)" ]; then
             exit 1
         fi
         echo "✅ nucleo-rank cargo checks passed"
+        echo
+    fi
+fi
+
+# dummy-rank/ is a standalone Rust crate; same skip rule as nucleo-rank/
+if [ -n "$(git diff --name-only "$FROM_REF" HEAD -- dummy-rank/)" ]; then
+    if ! command -v cargo &> /dev/null; then
+        echo "⚠️  dummy-rank/ changed but cargo not found; skipping dummy-rank checks"
+        echo
+    else
+        echo "🦀 dummy-rank/ changed: running cargo checks..."
+        if ! (cd dummy-rank && cargo fmt --check) > "$DUMMY_RANK_FMT_LOG" 2>&1; then
+            echo "❌ dummy-rank cargo fmt failed"
+            cat "$DUMMY_RANK_FMT_LOG"
+            exit 1
+        fi
+        if ! (cd dummy-rank && cargo clippy --locked -- -D warnings) > "$DUMMY_RANK_CLIPPY_LOG" 2>&1; then
+            echo "❌ dummy-rank clippy failed"
+            cat "$DUMMY_RANK_CLIPPY_LOG"
+            exit 1
+        fi
+        if ! (cd dummy-rank && cargo test --locked) > "$DUMMY_RANK_TEST_LOG" 2>&1; then
+            echo "❌ dummy-rank cargo test failed"
+            cat "$DUMMY_RANK_TEST_LOG"
+            exit 1
+        fi
+        echo "✅ dummy-rank cargo checks passed"
         echo
     fi
 fi
