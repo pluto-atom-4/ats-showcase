@@ -1,4 +1,4 @@
-#![cfg(all(feature = "e2e", feature = "matcher-dummy"))]
+#![cfg(feature = "e2e")]
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -6,15 +6,6 @@ use std::time::Duration;
 use termwright::prelude::*;
 
 const STEP_TIMEOUT: Duration = Duration::from_secs(15);
-const COMMANDS: [&str; 7] = [
-    "stats",
-    "query",
-    "crawl_list",
-    "crawl_details",
-    "batch_processor",
-    "crawl_list_status",
-    "crawl_list_cancel",
-];
 
 fn listed(screen: &str, name: &str) -> bool {
     screen
@@ -55,17 +46,24 @@ async fn spawn_and_type(matcher: &str, query: &str) -> Terminal {
 }
 
 /// Needs `--features e2e,matcher-dummy` and `--ignored`; drives ats-tui in a PTY under each matcher.
+#[cfg(feature = "matcher-dummy")]
 #[tokio::test]
 #[ignore = "PTY end-to-end test; needs --features e2e and a real TTY-capable env"]
 async fn e2e_matcher_switch() {
+    const COMMANDS: [&str; 7] = [
+        "stats",
+        "query",
+        "crawl_list",
+        "crawl_details",
+        "batch_processor",
+        "crawl_list_status",
+        "crawl_list_cancel",
+    ];
     // "zz" fuzzy-matches no command, so nucleo lists none while dummy lists all.
     for (matcher, shows_all) in [("dummy", true), ("nucleo", false)] {
         let term = spawn_and_type(matcher, "zz").await;
         let screen = term.screen().await.text();
-        let shown = COMMANDS
-            .iter()
-            .filter(|name| screen.contains(*name))
-            .count();
+        let shown = COMMANDS.iter().filter(|name| listed(&screen, name)).count();
 
         term.send_key(Key::Alt('q')).await.expect("press Alt+q");
         let code = term.wait_exit().await.expect("ats-tui exits after Alt+q");
@@ -82,6 +80,7 @@ async fn e2e_matcher_switch() {
     }
 }
 
+#[cfg(feature = "matcher-nucleo")]
 #[tokio::test]
 #[ignore = "PTY end-to-end test; needs --features e2e and a real TTY-capable env"]
 async fn e2e_nucleo_fuzzy_filters_candidates() {
