@@ -97,3 +97,24 @@ async fn e2e_nucleo_fuzzy_filters_candidates() {
         "nucleo: stats filtered out for qy"
     );
 }
+
+#[cfg(feature = "matcher-nucleo")]
+#[tokio::test]
+#[ignore = "PTY end-to-end test; needs --features e2e and a real TTY-capable env"]
+async fn e2e_unknown_matcher_falls_back_to_default() {
+    let term = spawn_and_type("bogus", "qy").await;
+    let screen = term.screen().await.text();
+
+    term.send_key(Key::Alt('q')).await.expect("press Alt+q");
+    let code = term.wait_exit().await.expect("ats-tui exits after Alt+q");
+    assert_eq!(code, 0, "bogus: ats-tui exited with status {code}");
+    assert!(
+        screen.contains("unknown matcher `bogus`, using nucleo"),
+        "bogus: fallback warning shown in response pane"
+    );
+    assert!(listed(&screen, "query"), "bogus: query listed for qy");
+    assert!(
+        !listed(&screen, "stats"),
+        "bogus: stats filtered out for qy"
+    );
+}
