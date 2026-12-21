@@ -4,8 +4,7 @@ pub struct RankedMatch {
 }
 
 /// Returns every candidate in original order with no highlights, ignoring the query.
-pub fn rank(query: &str, candidates: &[String]) -> Vec<RankedMatch> {
-    let _ = query;
+pub fn rank(_query: &str, candidates: &[String]) -> Vec<RankedMatch> {
     candidates
         .iter()
         .enumerate()
