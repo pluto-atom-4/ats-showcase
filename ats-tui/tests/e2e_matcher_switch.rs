@@ -16,6 +16,12 @@ const COMMANDS: [&str; 7] = [
     "crawl_list_cancel",
 ];
 
+fn listed(screen: &str, name: &str) -> bool {
+    screen
+        .lines()
+        .any(|line| line.split_whitespace().any(|word| word == name))
+}
+
 async fn spawn_and_type(matcher: &str, query: &str) -> Terminal {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let config = dir.join(format!("e2e-matcher-{matcher}-{query}.toml"));
@@ -86,9 +92,9 @@ async fn e2e_nucleo_fuzzy_filters_candidates() {
     term.send_key(Key::Alt('q')).await.expect("press Alt+q");
     let code = term.wait_exit().await.expect("ats-tui exits after Alt+q");
     assert_eq!(code, 0, "nucleo: ats-tui exited with status {code}");
-    assert!(screen.contains("query"), "nucleo: query listed for qy");
+    assert!(listed(&screen, "query"), "nucleo: query listed for qy");
     assert!(
-        !screen.contains("stats"),
+        !listed(&screen, "stats"),
         "nucleo: stats filtered out for qy"
     );
 }
