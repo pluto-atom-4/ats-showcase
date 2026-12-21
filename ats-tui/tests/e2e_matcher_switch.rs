@@ -1,18 +1,24 @@
 #![cfg(feature = "e2e")]
 
+#[cfg(any(feature = "matcher-dummy", feature = "matcher-nucleo"))]
 use std::path::PathBuf;
+#[cfg(any(feature = "matcher-dummy", feature = "matcher-nucleo"))]
 use std::time::Duration;
 
+#[cfg(any(feature = "matcher-dummy", feature = "matcher-nucleo"))]
 use termwright::prelude::*;
 
+#[cfg(any(feature = "matcher-dummy", feature = "matcher-nucleo"))]
 const STEP_TIMEOUT: Duration = Duration::from_secs(15);
 
+#[cfg(any(feature = "matcher-dummy", feature = "matcher-nucleo"))]
 fn listed(screen: &str, name: &str) -> bool {
     screen
         .lines()
         .any(|line| line.split_whitespace().any(|word| word == name))
 }
 
+#[cfg(any(feature = "matcher-dummy", feature = "matcher-nucleo"))]
 async fn spawn_and_type(matcher: &str, query: &str) -> Terminal {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
     let config = dir.join(format!("e2e-matcher-{matcher}-{query}.toml"));
