@@ -32,6 +32,8 @@
       "Bash(graphify update .)"
     ],
     "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
       "Bash(git reset --hard*)",
       "Bash(rm -R*)",
       "Bash(rm -fR*)",
@@ -47,8 +49,6 @@
     ],
     "ask": [
       "Bash(rm *)",
-      "Bash(git push --force*)",
-      "Bash(git push -f*)",
       "Bash(git rebase *)",
       "Edit(.github/*)",
       "Bash(npm *)"
