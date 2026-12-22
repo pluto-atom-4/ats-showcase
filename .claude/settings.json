@@ -23,6 +23,7 @@
       "Bash(code-review-graph detect-changes *)",
       "Bash(code-review-graph update)",
       "Bash(code-review-graph build)",
+      "Bash(git push *)",
       "Bash(graphify query *)",
       "Bash(graphify path *)",
       "Bash(graphify explain *)",
@@ -31,8 +32,6 @@
       "Bash(graphify update .)"
     ],
     "deny": [
-      "Bash(git push --force*)",
-      "Bash(git push -f*)",
       "Bash(git reset --hard*)",
       "Bash(rm -R*)",
       "Bash(rm -fR*)",
@@ -48,7 +47,8 @@
     ],
     "ask": [
       "Bash(rm *)",
-      "Bash(git push *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
       "Bash(git rebase *)",
       "Edit(.github/*)",
       "Bash(npm *)"
