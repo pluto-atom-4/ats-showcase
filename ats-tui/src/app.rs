@@ -1102,7 +1102,7 @@ fn leaf_ids(cells: &[Cell], out: &mut Vec<&'static str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::JsonlHistory;
+    use crate::history::{JsonlHistory, MemoryHistory};
     use serde_json::json;
 
     fn press(code: KeyCode) -> KeyEvent {
@@ -1958,7 +1958,7 @@ mod tests {
 
     #[test]
     fn prefill_uses_newest_saved_prompt_with_cursor_at_end() {
-        let mut history = JsonlHistory::in_memory();
+        let mut history = MemoryHistory::default();
         history.add("a").expect("add");
         history.add("b").expect("add");
         let app = App::default()
@@ -1971,7 +1971,7 @@ mod tests {
 
     #[test]
     fn prefill_cursor_counts_chars_not_bytes() {
-        let mut history = JsonlHistory::in_memory();
+        let mut history = MemoryHistory::default();
         history.add("héllo").expect("add");
         let app = App::default()
             .with_prompt_history(Box::new(history))
@@ -1983,7 +1983,7 @@ mod tests {
     #[test]
     fn prefill_with_empty_history_leaves_prompt_and_shows_hint() {
         let app = App::default()
-            .with_prompt_history(Box::new(JsonlHistory::in_memory()))
+            .with_prompt_history(Box::new(MemoryHistory::default()))
             .with_prefilled_prompt();
         assert!(app.prompt.is_empty());
         assert_eq!(app.cursor, 0);
@@ -1992,7 +1992,7 @@ mod tests {
 
     #[test]
     fn startup_messages_do_not_clear_prefill() {
-        let mut history = JsonlHistory::in_memory();
+        let mut history = MemoryHistory::default();
         history.add("stats").expect("add");
         let mut app = App::default()
             .with_prompt_history(Box::new(history))
@@ -2004,7 +2004,7 @@ mod tests {
 
     #[test]
     fn prefill_keeps_suggestions_unset() {
-        let mut history = JsonlHistory::in_memory();
+        let mut history = MemoryHistory::default();
         history.add("/query python").expect("add");
         let app = App::default()
             .with_prompt_history(Box::new(history))
@@ -2014,7 +2014,7 @@ mod tests {
 
     #[test]
     fn prefill_then_submit_keeps_history_without_duplicate() {
-        let mut history = JsonlHistory::in_memory();
+        let mut history = MemoryHistory::default();
         history.add("stats").expect("add");
         history.add("/query python").expect("add");
         let mut app = App::default()
@@ -3246,7 +3246,7 @@ mod tests {
     }
 
     fn history_with(prompts: &[&str]) -> Box<dyn HistoryStore> {
-        let mut history = JsonlHistory::in_memory();
+        let mut history = MemoryHistory::default();
         for prompt in prompts {
             history.add(prompt).expect("add");
         }
