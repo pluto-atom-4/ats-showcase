@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::de::{self, Deserializer};
@@ -16,6 +16,7 @@ pub struct Config {
     pub suggest: SuggestConfig,
     pub keys: KeysConfig,
     pub log: LogConfig,
+    pub history: HistoryConfig,
 }
 
 #[derive(Deserialize, Default)]
@@ -26,6 +27,7 @@ struct ConfigFile {
     suggest: SuggestConfig,
     keys: KeysConfig,
     log: LogConfig,
+    history: HistoryConfig,
 }
 
 impl From<ConfigFile> for Config {
@@ -37,6 +39,7 @@ impl From<ConfigFile> for Config {
             suggest: file.suggest,
             keys: file.keys,
             log: file.log,
+            history: file.history,
         }
     }
 }
@@ -301,6 +304,49 @@ fn deserialize_log_level<'de, D: Deserializer<'de>>(deserializer: D) -> Result<S
             "unknown log level `{text}`, expected one of: {}",
             LOG_LEVELS.join(", ")
         )))
+    }
+}
+
+const DEFAULT_HISTORY_FILE: &str = "ats-tui.history";
+
+/// The `[history]` table.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryConfig {
+    #[serde(deserialize_with = "deserialize_history_path")]
+    pub path: String,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            path: DEFAULT_HISTORY_FILE.to_owned(),
+        }
+    }
+}
+
+impl HistoryConfig {
+    /// Resolves `path` against `root`; an absolute path is kept as-is.
+    // unused until step 3 (#1488) wires it into build_history
+    #[allow(dead_code)]
+    pub fn history_file(&self, root: &Path) -> PathBuf {
+        root.join(&self.path)
+    }
+}
+
+fn deserialize_history_path<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let has_parent = Path::new(&text)
+        .components()
+        .any(|component| component == Component::ParentDir);
+    if text.is_empty() || has_parent {
+        Err(de::Error::custom(
+            "history.path must be non-empty and must not contain '..'",
+        ))
+    } else {
+        Ok(text)
     }
 }
 
@@ -902,6 +948,7 @@ mod tests {
                 },
                 keys: KeysConfig::default(),
                 log: LogConfig::default(),
+                history: HistoryConfig::default(),
             }
         );
     }
@@ -979,6 +1026,67 @@ mod tests {
             path: absolute.display().to_string(),
         };
         assert_eq!(absolute_cfg.log_file(root), absolute);
+    }
+
+    #[test]
+    fn history_path_resolves_against_root() {
+        let root = Path::new("/repo");
+        assert_eq!(
+            HistoryConfig::default().history_file(root),
+            root.join("ats-tui.history")
+        );
+        let relative = HistoryConfig {
+            path: "data/history.txt".to_owned(),
+        };
+        assert_eq!(relative.history_file(root), root.join("data/history.txt"));
+        let absolute = std::env::temp_dir().join("ats.history");
+        let absolute_cfg = HistoryConfig {
+            path: absolute.display().to_string(),
+        };
+        assert_eq!(absolute_cfg.history_file(root), absolute);
+    }
+
+    #[test]
+    fn history_default_path_is_ats_tui_history() {
+        assert_eq!(Config::default().history.path, "ats-tui.history");
+    }
+
+    #[test]
+    fn history_section_parses_path() {
+        let config: Config = toml::from_str("[history]\npath = \"x.history\"\n").unwrap();
+        assert_eq!(config.history.path, "x.history");
+    }
+
+    #[test]
+    fn history_empty_path_is_rejected() {
+        let err = toml::from_str::<Config>("[history]\npath = \"\"\n").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("history.path must be non-empty and must not contain '..'"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn history_parent_dir_component_is_rejected() {
+        for path in ["../x", "a/../b"] {
+            let body = format!("[history]\npath = \"{path}\"\n");
+            let err = toml::from_str::<Config>(&body).unwrap_err();
+            assert!(
+                err.to_string().contains("must not contain '..'"),
+                "{path}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn history_unknown_key_is_rejected() {
+        assert_unknown_key_rejected(
+            "historykeypth",
+            "[history]\npth = \"x\"\n",
+            "history",
+            "pth",
+        );
     }
 
     #[test]

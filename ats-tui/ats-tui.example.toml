@@ -17,6 +17,10 @@
 level = "info"
 path = "ats-tui.log"
 
+# History file: relative to the repo root, absolute accepted; empty or any `..` is rejected. Default shown.
+[history]
+path = "ats-tui.history"
+
 # Two-pane layout: `response` then `prompt`, sizes sum to 100; omitted panes are not drawn.
 # [layout]
 # direction = "horizontal"
