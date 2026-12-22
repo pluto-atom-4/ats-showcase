@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use ratatui::layout::{Constraint, Layout, Rect};
+use crossterm::event::MouseEventKind;
+use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders as RatatuiBorders, Clear, Paragraph, Wrap};
@@ -95,6 +96,24 @@ pub fn pane_areas(
         &mut areas,
     );
     areas
+}
+
+pub const WHEEL_STEP: isize = 3;
+
+pub fn wheel_delta(
+    kind: MouseEventKind,
+    column: u16,
+    row: u16,
+    response: Option<Rect>,
+) -> Option<isize> {
+    if !response?.contains(Position::new(column, row)) {
+        return None;
+    }
+    match kind {
+        MouseEventKind::ScrollUp => Some(WHEEL_STEP),
+        MouseEventKind::ScrollDown => Some(-WHEEL_STEP),
+        _ => None,
+    }
 }
 
 fn narrow_stack(area: Rect, visible: &[&'static str]) -> HashMap<&'static str, Rect> {
@@ -1287,5 +1306,63 @@ panes = [
         let text = response_text(&buffer, response);
         assert!(text.contains("row-000"));
         assert!(!text.contains("row-099"));
+    }
+
+    #[test]
+    fn wheel_up_inside_response_scrolls_by_step() {
+        let response = Some(Rect::new(10, 5, 20, 10));
+        assert_eq!(
+            wheel_delta(MouseEventKind::ScrollUp, 15, 8, response),
+            Some(WHEEL_STEP)
+        );
+    }
+
+    #[test]
+    fn wheel_down_on_last_inside_cell_scrolls_back() {
+        let response = Some(Rect::new(10, 5, 20, 10));
+        assert_eq!(
+            wheel_delta(MouseEventKind::ScrollDown, 29, 14, response),
+            Some(-WHEEL_STEP)
+        );
+    }
+
+    #[test]
+    fn wheel_outside_response_edges_is_ignored() {
+        let response = Some(Rect::new(10, 5, 20, 10));
+        for (column, row) in [(30, 8), (15, 15), (9, 8), (15, 4)] {
+            assert_eq!(
+                wheel_delta(MouseEventKind::ScrollUp, column, row, response),
+                None,
+                "point ({column},{row})"
+            );
+        }
+    }
+
+    #[test]
+    fn non_wheel_mouse_events_inside_response_are_ignored() {
+        use crossterm::event::MouseButton;
+        let response = Some(Rect::new(10, 5, 20, 10));
+        assert_eq!(
+            wheel_delta(MouseEventKind::Down(MouseButton::Left), 15, 8, response),
+            None
+        );
+        assert_eq!(wheel_delta(MouseEventKind::Moved, 15, 8, response), None);
+    }
+
+    #[test]
+    fn wheel_without_response_area_is_ignored() {
+        assert_eq!(wheel_delta(MouseEventKind::ScrollUp, 0, 0, None), None);
+    }
+
+    #[test]
+    fn wheel_over_response_pane_in_wide_layout_scrolls() {
+        let areas = pane_areas(Rect::new(0, 0, 120, 30), &layout_from(PAIR), &ALL_VISIBLE);
+        let response = areas.get("response").copied();
+        let center = response.unwrap();
+        let (column, row) = (center.x + center.width / 2, center.y + center.height / 2);
+        assert_eq!(
+            wheel_delta(MouseEventKind::ScrollUp, column, row, response),
+            Some(3)
+        );
     }
 }

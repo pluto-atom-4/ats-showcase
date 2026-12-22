@@ -34,7 +34,6 @@ impl ResponseLog {
     }
 
     /// Negative `delta` scrolls toward the tail; not clamped above, render clamps.
-    #[allow(dead_code)] // wired by #1511
     pub fn scroll_by(&mut self, delta: isize) {
         self.scroll_offset = self.scroll_offset.saturating_add_signed(delta);
         if self.scroll_offset == 0 {
