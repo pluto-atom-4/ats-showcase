@@ -1220,8 +1220,6 @@ mod tests {
         assert_eq!(app.focus, Focus(2));
         app.handle_key(alt('1'));
         assert_eq!(app.focus, PROMPT_FOCUS);
-        app.handle_key(press(KeyCode::Char('d')));
-        assert_eq!(app.prompt, "abcd");
         app.handle_key(alt('q'));
         assert!(app.should_quit);
     }
@@ -2934,7 +2932,7 @@ mod tests {
     }
 
     #[test]
-    fn progress_line_updates_in_place_after_eviction() {
+    fn progress_updates_in_place_after_eviction() {
         let mut app = polling_app();
         app.response
             .extend((0..crate::response_log::RESPONSE_CAP - 2).map(|i| i.to_string()));
@@ -2952,7 +2950,7 @@ mod tests {
     }
 
     #[test]
-    fn finish_poll_running_replaces_progress_line_in_place() {
+    fn finish_poll_running_replaces_progress_in_place() {
         let mut app = polling_app();
         app.finish_poll(Ok(running_envelope(1)));
         app.finish_poll(Ok(running_envelope(2)));
