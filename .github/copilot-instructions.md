@@ -80,7 +80,7 @@ async def assess_job_with_retry(job, cv, max_attempts=3):
 | Use `async with` for resource cleanup | Mix sync/async in same module |
 | Validate JSON responses before storing | Predict token counts; use tiktoken |
 | Test locally with `pytest -v` | Skip tests or use `--no-cov` in CI |
-| Commit frequently with clear messages | Force-push or hard-reset |
+| Commit frequently with clear messages | Hard-reset or force-push without confirmation |
 | Query via `JobStore` abstraction | Write raw SQL queries |
 
 ---
@@ -89,12 +89,15 @@ async def assess_job_with_retry(job, cv, max_attempts=3):
 
 **Denied (blocked):**
 - `Bash(rm -rf *)` – Never recursive delete
-- `Bash(git push --force*)` – Never force-push
 - `Bash(git reset --hard*)` – Never hard-reset
+- `Bash(git push --force*)` – Never force-push
+- `Bash(git push -f*)` – Never force-push (short flag)
+
+**Allowed (no prompt):**
+- `Bash(git push *)` – Push branches
 
 **Ask (confirm first):**
 - `Bash(rm *)` – Delete files
-- `Bash(git push *)` – Push any changes
 - `Bash(git rebase *)` – Rebase branches
 - `Bash(npm *)` – NPM commands
 

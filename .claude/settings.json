@@ -23,6 +23,7 @@
       "Bash(code-review-graph detect-changes *)",
       "Bash(code-review-graph update)",
       "Bash(code-review-graph build)",
+      "Bash(git push *)",
       "Bash(graphify query *)",
       "Bash(graphify path *)",
       "Bash(graphify explain *)",
@@ -48,7 +49,6 @@
     ],
     "ask": [
       "Bash(rm *)",
-      "Bash(git push *)",
       "Bash(git rebase *)",
       "Edit(.github/*)",
       "Bash(npm *)"

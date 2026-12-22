@@ -116,19 +116,20 @@
           "echo *",
           "which *",
           "pip *",
-          "poetry *"
+          "poetry *",
+          "git push *"
         ],
         "denied": [
           "rm -rf *",
-          "git push --force*",
           "git reset --hard*",
+          "git push --force*",
+          "git push -f*",
           "git clean -fd*",
           "drop *",
           "truncate *"
         ],
         "ask": [
           "rm *",
-          "git push *",
           "git rebase *",
           "npm *",
           "yarn *"
