@@ -5,6 +5,7 @@ mod keylog;
 mod matcher;
 mod mcp_client;
 mod mcp_envelope;
+mod response_log;
 mod tool_catalog;
 mod ui;
 
