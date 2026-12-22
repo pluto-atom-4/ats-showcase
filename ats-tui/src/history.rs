@@ -239,6 +239,12 @@ mod tests {
     }
 
     #[test]
+    fn memory_history_satisfies_history_contract() {
+        let mut history = MemoryHistory::default();
+        assert_history_contract(&mut history);
+    }
+
+    #[test]
     fn add_trims_and_ignores_blank_lines() {
         let mut history = JsonlHistory::in_memory();
         history.add("   ").unwrap();
