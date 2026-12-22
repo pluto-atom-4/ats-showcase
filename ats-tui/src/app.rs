@@ -8,6 +8,7 @@ use crate::history::{HistoryStore, MemoryHistory};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
+use crate::response_log::ResponseLog;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
 use serde_json::Value;
@@ -217,7 +218,7 @@ pub struct App {
     pub prompt: String,
     /// Char index (not byte); always <= prompt char count.
     pub cursor: usize,
-    pub response: Vec<String>,
+    pub response: ResponseLog,
     pub sessions: Vec<String>,
     pub should_quit: bool,
     pub pending: Option<Command>,
@@ -249,7 +250,6 @@ pub struct App {
     pub polling: bool,
     pub next_poll: Option<Instant>,
     pub awaiting_poll: bool,
-    pub progress_line: Option<usize>,
     pub crawl_started: Option<Instant>,
     pub request_started: Option<Instant>,
 }
@@ -261,7 +261,7 @@ impl Default for App {
             focus: Focus::default(),
             prompt: String::new(),
             cursor: 0,
-            response: Vec::new(),
+            response: ResponseLog::default(),
             sessions: Vec::new(),
             should_quit: false,
             pending: None,
@@ -290,7 +290,6 @@ impl Default for App {
             polling: false,
             next_poll: None,
             awaiting_poll: false,
-            progress_line: None,
             crawl_started: None,
             request_started: None,
         };
@@ -409,14 +408,14 @@ impl App {
             }
             KeyCode::Home if self.focus == PROMPT_FOCUS => self.cursor = 0,
             KeyCode::End if self.focus == PROMPT_FOCUS => self.cursor = self.prompt_len(),
-            KeyCode::Char(c) if !ctrl && !alt => {
+            KeyCode::Char(c) if !ctrl && !alt && self.focus == PROMPT_FOCUS => {
                 self.reset_recall();
                 let at = self.byte_index(self.cursor());
                 self.prompt.insert(at, c);
                 self.cursor = self.cursor() + 1;
                 self.refresh_suggestions();
             }
-            KeyCode::Backspace if !alt => {
+            KeyCode::Backspace if !alt && self.focus == PROMPT_FOCUS => {
                 self.reset_recall();
                 let cursor = self.cursor();
                 if cursor > 0 {
@@ -880,16 +879,7 @@ impl App {
             )
         });
         let line = format!("crawl {done}/{companies} companies, {jobs} jobs, {failed} failed");
-        match self
-            .progress_line
-            .filter(|&index| index < self.response.len())
-        {
-            Some(index) => self.response[index] = line,
-            None => {
-                self.progress_line = Some(self.response.len());
-                self.response.push(line);
-            }
-        }
+        self.response.set_progress(line);
     }
 
     fn fail_poll(&mut self, message: &str) {
@@ -901,7 +891,7 @@ impl App {
     fn start_polling(&mut self, job_id: String) {
         self.response.push(format!("crawl started (job {job_id})"));
         self.crawl_job = Some(job_id);
-        self.progress_line = None;
+        self.response.clear_progress();
         self.crawl_started.get_or_insert_with(Instant::now);
         self.polling = true;
         self.next_poll = Some(Instant::now() + POLL_INTERVAL);
@@ -1210,18 +1200,30 @@ mod tests {
     }
 
     #[test]
-    fn chars_and_backspace_edit_prompt_even_when_unfocused() {
-        let mut app = App {
-            prompt: "abc".to_string(),
-            cursor: 3,
-            ..App::default()
-        };
+    fn chars_and_backspace_leave_prompt_when_another_pane_focused() {
+        let mut app = prompt_with_cursor("abc", 3);
         app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Char('x')));
-        assert_eq!(app.prompt, "abcx");
         app.handle_key(press(KeyCode::Backspace));
         assert_eq!(app.prompt, "abc");
+        assert_eq!(app.cursor, 3);
+        assert_eq!(app.focus, Focus(1));
         assert!(!app.should_quit);
+    }
+
+    #[test]
+    fn alt_digit_and_alt_q_still_work_after_unfocused_typing() {
+        let mut app = prompt_with_cursor("abc", 3);
+        app.handle_key(alt('2'));
+        app.handle_key(press(KeyCode::Char('x')));
+        app.handle_key(alt('3'));
+        assert_eq!(app.focus, Focus(2));
+        app.handle_key(alt('1'));
+        assert_eq!(app.focus, PROMPT_FOCUS);
+        app.handle_key(press(KeyCode::Char('d')));
+        assert_eq!(app.prompt, "abcd");
+        app.handle_key(alt('q'));
+        assert!(app.should_quit);
     }
 
     fn prompt_with_cursor(prompt: &str, cursor: usize) -> App {
@@ -1331,11 +1333,11 @@ mod tests {
     }
 
     #[test]
-    fn plain_q_types_into_prompt_with_response_focus() {
+    fn plain_q_leaves_prompt_with_response_focus() {
         let mut app = App::default();
         app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Char('q')));
-        assert_eq!(app.prompt, "q");
+        assert_eq!(app.prompt, "");
         assert_eq!(app.focus, Focus(1));
         assert!(!app.should_quit);
     }
@@ -2929,6 +2931,24 @@ mod tests {
         };
         assert_eq!(app.due_poll(Instant::now() + POLL_INTERVAL), None);
         assert!(!app.awaiting_poll);
+    }
+
+    #[test]
+    fn progress_line_updates_in_place_after_eviction() {
+        let mut app = polling_app();
+        app.response
+            .extend((0..crate::response_log::RESPONSE_CAP - 2).map(|i| i.to_string()));
+        app.finish_poll(Ok(running_envelope(1)));
+        app.response.push("x".to_owned());
+        app.response.push("y".to_owned());
+        app.finish_poll(Ok(running_envelope(2)));
+        assert_eq!(app.response.len(), crate::response_log::RESPONSE_CAP);
+        assert_eq!(
+            app.response[crate::response_log::RESPONSE_CAP - 3],
+            "crawl 2/3 companies, 10 jobs, 1 failed"
+        );
+        assert_eq!(app.response[crate::response_log::RESPONSE_CAP - 2], "x");
+        assert_eq!(app.response[crate::response_log::RESPONSE_CAP - 1], "y");
     }
 
     #[test]
