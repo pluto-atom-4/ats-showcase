@@ -120,8 +120,6 @@ impl JsonlHistory {
     }
 }
 
-// wired by step 4 (#1489)
-#[allow(dead_code)]
 pub trait HistoryStore: Send {
     /// Trims `line`, moves it to the newest slot, and saves. Empty lines are ignored.
     fn add(&mut self, line: &str) -> io::Result<()>;
@@ -150,8 +148,6 @@ impl HistoryStore for JsonlHistory {
     }
 }
 
-// wired by step 4 (#1489)
-#[allow(dead_code)]
 pub struct MemoryHistory {
     inner: JsonlHistory,
 }
@@ -182,8 +178,6 @@ impl HistoryStore for MemoryHistory {
     }
 }
 
-// wired by step 4 (#1489)
-#[allow(dead_code)]
 pub fn build_history(
     config: &HistoryConfig,
     root: &Path,
@@ -191,9 +185,6 @@ pub fn build_history(
     let (history, warning) = JsonlHistory::load(&config.history_file(root));
     (Box::new(history), warning)
 }
-
-// temporary alias, removed in step 4 (#1489)
-pub type PromptHistory = JsonlHistory;
 
 #[cfg(test)]
 mod tests {
@@ -209,7 +200,7 @@ mod tests {
 
     #[test]
     fn add_trims_and_ignores_blank_lines() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("   ").unwrap();
         history.add("  query python  ").unwrap();
         assert_eq!(history.recent(10), vec!["query python"]);
@@ -217,7 +208,7 @@ mod tests {
 
     #[test]
     fn repeat_moves_entry_to_newest_without_duplicating() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("a").unwrap();
         history.add("b").unwrap();
         history.add("a").unwrap();
@@ -227,7 +218,7 @@ mod tests {
 
     #[test]
     fn dedupe_is_case_sensitive() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("Query").unwrap();
         history.add("query").unwrap();
         assert_eq!(history.recent(10), vec!["query", "Query"]);
@@ -235,7 +226,7 @@ mod tests {
 
     #[test]
     fn cap_evicts_oldest_entries() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         for i in 0..=HISTORY_MAX {
             history.add(&format!("line {i}")).unwrap();
         }
@@ -247,17 +238,17 @@ mod tests {
 
     #[test]
     fn recent_is_newest_first_and_bounded() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         for word in ["a", "b", "c"] {
             history.add(word).unwrap();
         }
         assert_eq!(history.recent(2), vec!["c", "b"]);
-        assert!(PromptHistory::in_memory().latest().is_none());
+        assert!(JsonlHistory::in_memory().latest().is_none());
     }
 
     #[test]
     fn newest_indexes_from_most_recent_and_ends_at_oldest() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         for word in ["a", "b", "c"] {
             history.add(word).unwrap();
         }
@@ -269,11 +260,11 @@ mod tests {
     #[test]
     fn add_persists_and_reload_round_trips() {
         let path = scratch("round-trip");
-        let (mut history, warning) = PromptHistory::load(&path);
+        let (mut history, warning) = JsonlHistory::load(&path);
         assert!(warning.is_none());
         history.add("first").unwrap();
         history.add("second").unwrap();
-        let (reloaded, warning) = PromptHistory::load(&path);
+        let (reloaded, warning) = JsonlHistory::load(&path);
         assert!(warning.is_none());
         assert_eq!(reloaded.recent(10), vec!["second", "first"]);
     }
@@ -281,7 +272,7 @@ mod tests {
     #[test]
     fn missing_file_loads_empty_without_warning() {
         let path = scratch("missing");
-        let (history, warning) = PromptHistory::load(&path);
+        let (history, warning) = JsonlHistory::load(&path);
         assert!(history.recent(10).is_empty());
         assert!(warning.is_none());
     }
@@ -291,7 +282,7 @@ mod tests {
         let path = scratch("non-utf8");
         let bytes: &[u8] = b"{\"prompt\":\"ok\"}\n\xff\xfe garbage\n";
         fs::write(&path, bytes).unwrap();
-        let (mut history, warning) = PromptHistory::load(&path);
+        let (mut history, warning) = JsonlHistory::load(&path);
         assert!(warning.is_some());
         assert!(history.add("new entry").is_ok());
         assert_eq!(fs::read(&path).unwrap(), bytes);
@@ -306,7 +297,7 @@ mod tests {
             "{\"prompt\":\"keep one\"}\nnot json at all\n\n{\"prompt\":\"keep two\"}\n",
         )
         .unwrap();
-        let (history, warning) = PromptHistory::load(&path);
+        let (history, warning) = JsonlHistory::load(&path);
         assert_eq!(history.recent(10), vec!["keep two", "keep one"]);
         let warning = warning.expect("corrupt line warning");
         assert!(warning.contains("1 corrupt line"), "{warning}");
@@ -316,7 +307,7 @@ mod tests {
     fn unreadable_path_loads_empty_with_warning() {
         let path = scratch("unreadable");
         fs::create_dir_all(&path).unwrap();
-        let (history, warning) = PromptHistory::load(&path);
+        let (history, warning) = JsonlHistory::load(&path);
         assert!(history.recent(10).is_empty());
         let warning = warning.expect("unreadable warning");
         assert!(warning.contains("not saved this session"), "{warning}");
@@ -325,7 +316,7 @@ mod tests {
     #[test]
     fn failed_save_keeps_entry_in_memory() {
         let path = scratch("failed-save");
-        let mut history = PromptHistory {
+        let mut history = JsonlHistory {
             path: Some(path.parent().unwrap().join("no-such-dir").join("h")),
             entries: VecDeque::new(),
         };
@@ -342,7 +333,7 @@ mod tests {
         }
         text.push_str("{\"prompt\":\"p3\"}\n");
         fs::write(&path, text).unwrap();
-        let (history, warning) = PromptHistory::load(&path);
+        let (history, warning) = JsonlHistory::load(&path);
         assert!(warning.is_none());
         assert_eq!(history.recent(usize::MAX).len(), HISTORY_MAX);
         assert_eq!(history.latest(), Some("p3"));
