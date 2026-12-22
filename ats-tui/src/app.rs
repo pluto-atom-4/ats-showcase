@@ -196,8 +196,20 @@ pub struct FloatingWindow {
 }
 
 pub struct HistoryPicker {
+    pub query: String,
     pub entries: Vec<String>,
     pub selected: usize,
+}
+
+fn picker_entries(history: &dyn HistoryStore, query: &str) -> Vec<String> {
+    let needle = query.to_lowercase();
+    history
+        .recent(usize::MAX)
+        .into_iter()
+        .filter(|line| line.to_lowercase().contains(&needle))
+        .take(HISTORY_PICKER_ROWS)
+        .map(str::to_owned)
+        .collect()
 }
 
 pub struct App {
@@ -350,7 +362,7 @@ impl App {
         }
         if self.floating.is_some() {
             if self.history_picker.is_some() {
-                self.handle_picker_key(key.code);
+                self.handle_picker_key(key);
             } else {
                 self.handle_floating_key(key.code);
             }
@@ -439,8 +451,8 @@ impl App {
         }
     }
 
-    fn handle_picker_key(&mut self, code: KeyCode) {
-        match code {
+    fn handle_picker_key(&mut self, key: KeyEvent) {
+        match key.code {
             KeyCode::Esc => {
                 self.reset_recall();
                 self.close_floating();
@@ -448,17 +460,45 @@ impl App {
             KeyCode::Up => self.move_picker(-1),
             KeyCode::Down => self.move_picker(1),
             KeyCode::Enter => self.load_picker_selection(),
+            KeyCode::Backspace => {
+                let popped = self
+                    .history_picker
+                    .as_mut()
+                    .is_some_and(|picker| picker.query.pop().is_some());
+                if popped {
+                    self.refilter_picker();
+                }
+            }
+            // Ctrl/Alt chords (e.g. Ctrl+R inside the picker) must not leak into the query.
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                if let Some(picker) = self.history_picker.as_mut() {
+                    picker.query.push(c);
+                }
+                self.refilter_picker();
+            }
             _ => {}
         }
     }
 
+    fn refilter_picker(&mut self) {
+        let Some(picker) = self.history_picker.as_mut() else {
+            return;
+        };
+        let entries = picker_entries(&*self.prompt_history, &picker.query);
+        picker.selected = 0;
+        picker.entries = entries.clone();
+        if let Some((window, _)) = self.floating.as_mut() {
+            window.lines = entries;
+            window.scroll = 0;
+        }
+    }
+
     fn open_history_picker(&mut self) {
-        let entries: Vec<String> = self
-            .prompt_history
-            .recent(HISTORY_PICKER_ROWS)
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let entries = picker_entries(&*self.prompt_history, "");
         if entries.is_empty() {
             self.response.push(NO_HISTORY_HINT.to_owned());
             return;
@@ -470,6 +510,7 @@ impl App {
         };
         self.floating = Some((window, self.focus));
         self.history_picker = Some(HistoryPicker {
+            query: String::new(),
             entries,
             selected: 0,
         });
@@ -3290,16 +3331,132 @@ mod tests {
         assert_eq!(app.prompt, "draft");
     }
 
+    fn picker_query(app: &App) -> &str {
+        &app.history_picker.as_ref().expect("picker open").query
+    }
+
+    fn picker_lines(app: &App) -> Vec<String> {
+        app.floating.as_ref().expect("picker open").0.lines.clone()
+    }
+
     #[test]
-    fn picker_swallows_other_keys() {
+    fn picker_swallows_non_query_keys() {
         let mut app = open_picker(&["a"]);
-        app.handle_key(press(KeyCode::Char('x')));
-        app.handle_key(press(KeyCode::Backspace));
         app.handle_key(press(KeyCode::Tab));
         app.handle_key(press(KeyCode::PageDown));
         assert_eq!(app.prompt, "");
         assert!(app.history_picker.is_some());
         assert_eq!(app.floating.as_ref().unwrap().0.scroll, 0);
+        assert_eq!(picker_query(&app), "");
+    }
+
+    #[test]
+    fn picker_char_filters_case_insensitive_substring() {
+        let mut app = open_picker(&["Alpha", "beta", "ALPINE"]);
+        type_line(&mut app, "al");
+        let expected = vec!["ALPINE".to_owned(), "Alpha".to_owned()];
+        assert_eq!(app.history_picker.as_ref().unwrap().entries, expected);
+        assert_eq!(picker_lines(&app), expected);
+    }
+
+    #[test]
+    fn picker_empty_query_equals_unfiltered_list() {
+        let mut app = open_picker(&["a", "b", "c"]);
+        let original = picker_lines(&app);
+        type_line(&mut app, "x");
+        assert!(picker_lines(&app).is_empty());
+        app.handle_key(press(KeyCode::Backspace));
+        assert_eq!(picker_query(&app), "");
+        assert_eq!(picker_lines(&app), original);
+    }
+
+    #[test]
+    fn picker_backspace_on_empty_query_is_noop() {
+        let mut app = open_picker(&["a"]);
+        app.handle_key(press(KeyCode::Backspace));
+        assert!(app.history_picker.is_some());
+        assert!(app.floating.is_some());
+        assert_eq!(picker_query(&app), "");
+    }
+
+    #[test]
+    fn picker_no_match_then_enter_is_noop() {
+        let mut app = App::default().with_prompt_history(history_with(&["a", "b"]));
+        type_line(&mut app, "draft");
+        app.handle_key(ctrl('r'));
+        type_line(&mut app, "zzz");
+        assert!(app.history_picker.as_ref().unwrap().entries.is_empty());
+        assert!(picker_lines(&app).is_empty());
+        app.handle_key(press(KeyCode::Enter));
+        assert!(app.history_picker.is_some());
+        assert!(app.floating.is_some());
+        assert_eq!(app.prompt, "draft");
+    }
+
+    #[test]
+    fn picker_esc_after_query_keeps_prompt() {
+        let mut app = App::default().with_prompt_history(history_with(&["a", "b"]));
+        type_line(&mut app, "draft");
+        app.handle_key(ctrl('r'));
+        type_line(&mut app, "a");
+        app.handle_key(press(KeyCode::Esc));
+        assert!(app.floating.is_none());
+        assert!(app.history_picker.is_none());
+        assert_eq!(app.prompt, "draft");
+    }
+
+    #[test]
+    fn picker_query_searches_beyond_ten_newest() {
+        let mut prompts = vec!["needle".to_owned()];
+        prompts.extend((0..11).map(|i| format!("other {i}")));
+        let refs: Vec<&str> = prompts.iter().map(String::as_str).collect();
+        let mut app = open_picker(&refs);
+        type_line(&mut app, "needle");
+        assert_eq!(app.history_picker.as_ref().unwrap().entries, vec!["needle"]);
+        assert_eq!(picker_lines(&app), vec!["needle"]);
+    }
+
+    #[test]
+    fn picker_query_caps_rows_at_ten() {
+        let prompts: Vec<String> = (0..15).map(|i| format!("match {i}")).collect();
+        let refs: Vec<&str> = prompts.iter().map(String::as_str).collect();
+        let mut app = open_picker(&refs);
+        type_line(&mut app, "match");
+        assert_eq!(app.history_picker.as_ref().unwrap().entries.len(), 10);
+        assert_eq!(picker_lines(&app).len(), 10);
+    }
+
+    #[test]
+    fn picker_filter_resets_selection_and_scroll() {
+        let mut app = open_picker(&["alpha", "bravo", "charlie"]);
+        app.handle_key(press(KeyCode::Down));
+        app.handle_key(press(KeyCode::Down));
+        if let Some((window, _)) = app.floating.as_mut() {
+            window.scroll = 2;
+        }
+        type_line(&mut app, "a");
+        assert_eq!(picker_selected(&app), 0);
+        assert_eq!(app.floating.as_ref().unwrap().0.scroll, 0);
+    }
+
+    #[test]
+    fn picker_enter_loads_filtered_selection() {
+        let mut app = open_picker(&["alpha", "bravo", "charlie"]);
+        type_line(&mut app, "ra");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt, "bravo");
+        assert!(app.floating.is_none());
+        assert!(app.history_picker.is_none());
+    }
+
+    #[test]
+    fn picker_ignores_ctrl_chars_in_query() {
+        let mut app = open_picker(&["alpha"]);
+        app.handle_key(ctrl('r'));
+        app.handle_key(ctrl('x'));
+        assert_eq!(picker_query(&app), "");
+        assert!(app.history_picker.is_some());
+        assert_eq!(picker_lines(&app), vec!["alpha"]);
     }
 
     #[test]

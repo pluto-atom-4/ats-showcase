@@ -1139,6 +1139,7 @@ panes = [
                 Focus(0),
             )),
             history_picker: Some(HistoryPicker {
+                query: String::new(),
                 entries,
                 selected: 1,
             }),
