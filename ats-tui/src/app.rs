@@ -1333,11 +1333,11 @@ mod tests {
     }
 
     #[test]
-    fn plain_q_types_into_prompt_with_response_focus() {
+    fn plain_q_leaves_prompt_with_response_focus() {
         let mut app = App::default();
         app.handle_key(alt('2'));
         app.handle_key(press(KeyCode::Char('q')));
-        assert_eq!(app.prompt, "q");
+        assert_eq!(app.prompt, "");
         assert_eq!(app.focus, Focus(1));
         assert!(!app.should_quit);
     }
