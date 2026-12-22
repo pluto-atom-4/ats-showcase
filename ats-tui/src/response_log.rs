@@ -1,9 +1,7 @@
 use std::ops::Deref;
 
-#[allow(dead_code)]
 pub const RESPONSE_CAP: usize = 10_000;
 
-#[allow(dead_code)]
 #[derive(Debug, Default)]
 pub struct ResponseLog {
     lines: Vec<String>,
@@ -12,7 +10,6 @@ pub struct ResponseLog {
     unseen: bool,
 }
 
-#[allow(dead_code)]
 impl ResponseLog {
     pub fn push(&mut self, line: String) {
         self.lines.push(line);
@@ -37,6 +34,7 @@ impl ResponseLog {
     }
 
     /// Negative `delta` scrolls toward the tail; not clamped above, render clamps.
+    #[allow(dead_code)] // wired by #1511
     pub fn scroll_by(&mut self, delta: isize) {
         self.scroll_offset = self.scroll_offset.saturating_add_signed(delta);
         if self.scroll_offset == 0 {
@@ -48,6 +46,10 @@ impl ResponseLog {
         let line = self.lines.pop()?;
         if self.progress == Some(self.lines.len()) {
             self.progress = None;
+        }
+        self.scroll_offset = self.scroll_offset.saturating_sub(1);
+        if self.scroll_offset == 0 {
+            self.unseen = false;
         }
         Some(line)
     }
@@ -228,21 +230,31 @@ mod tests {
     }
 
     #[test]
-    fn scroll_by_saturates_at_zero() {
-        let mut log = ResponseLog::from(numbered(0..3));
+    fn scroll_by_saturates_at_zero_and_is_not_clamped_above() {
+        let mut log = ResponseLog::from(numbered(0..2));
         log.scroll_by(-5);
         assert_eq!(log.scroll_offset(), 0);
-        log.scroll_by(3);
-        assert_eq!(log.scroll_offset(), 3);
-        log.scroll_by(-10);
+        log.scroll_by(100);
+        assert_eq!(log.scroll_offset(), 100);
+        log.scroll_by(-30);
+        assert_eq!(log.scroll_offset(), 70);
+        log.scroll_by(-500);
         assert_eq!(log.scroll_offset(), 0);
     }
 
     #[test]
-    fn scroll_by_is_not_clamped_above_content() {
-        let mut log = ResponseLog::from(numbered(0..2));
-        log.scroll_by(100);
-        assert_eq!(log.scroll_offset(), 100);
+    fn pop_while_scrolled_shifts_offset_and_clears_unseen_at_tail() {
+        let mut log = ResponseLog::from(numbered(0..5));
+        log.scroll_by(2);
+        log.push("new".into());
+        assert_eq!(log.scroll_offset(), 3);
+        assert_eq!(log.pop().as_deref(), Some("new"));
+        assert_eq!(log.scroll_offset(), 2);
+        assert!(log.has_unseen_output());
+        log.pop();
+        log.pop();
+        assert_eq!(log.scroll_offset(), 0);
+        assert!(!log.has_unseen_output());
     }
 
     #[test]

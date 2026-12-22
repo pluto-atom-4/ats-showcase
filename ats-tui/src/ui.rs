@@ -687,6 +687,12 @@ panes = [
     }
 
     #[test]
+    fn tail_offset_saturates_past_u16() {
+        let lines = vec!["x".to_string(); 70_000];
+        assert_eq!(tail_offset(&lines, 80, 1), u16::MAX);
+    }
+
+    #[test]
     fn response_pane_shows_tail_when_results_overflow() {
         let layout = LayoutSection {
             direction: Some(Direction::Vertical),
@@ -1222,11 +1228,7 @@ panes = [
 
     fn response_text(buffer: &Buffer, rect: Rect) -> String {
         (rect.y..rect.bottom())
-            .map(|y| {
-                (rect.x..rect.right())
-                    .map(|x| buffer[(x, y)].symbol())
-                    .collect::<String>()
-            })
+            .map(|y| area_row(buffer, rect, y))
             .collect()
     }
 
@@ -1285,11 +1287,5 @@ panes = [
         let text = response_text(&buffer, response);
         assert!(text.contains("row-000"));
         assert!(!text.contains("row-099"));
-    }
-
-    #[test]
-    fn tail_offset_saturates_past_u16() {
-        let lines = vec!["x".to_string(); 70_000];
-        assert_eq!(tail_offset(&lines, 80, 1), u16::MAX);
     }
 }
