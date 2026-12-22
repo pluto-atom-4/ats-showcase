@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::HistoryConfig;
+
 pub const HISTORY_MAX: usize = 500;
 
 #[derive(Serialize, Deserialize)]
@@ -14,12 +16,12 @@ struct Record {
 
 /// Submitted prompts, oldest first, persisted as JSON Lines when `path` is set.
 #[derive(Debug, Default)]
-pub struct PromptHistory {
+pub struct JsonlHistory {
     path: Option<PathBuf>,
     entries: VecDeque<String>,
 }
 
-impl PromptHistory {
+impl JsonlHistory {
     /// Returns the history plus a startup warning when the file is unreadable or has corrupt lines.
     pub fn load(path: &Path) -> (Self, Option<String>) {
         let mut history = Self {
@@ -60,7 +62,6 @@ impl PromptHistory {
         Self::default()
     }
 
-    /// Trims `line`, moves it to the newest slot, and saves. Empty lines are ignored.
     pub fn add(&mut self, line: &str) -> io::Result<()> {
         let prompt = line.trim();
         if prompt.is_empty() {
@@ -75,7 +76,6 @@ impl PromptHistory {
         self.entries.back().map(String::as_str)
     }
 
-    /// Newest first.
     pub fn recent(&self, n: usize) -> Vec<&str> {
         self.entries
             .iter()
@@ -85,7 +85,6 @@ impl PromptHistory {
             .collect()
     }
 
-    /// `index` 0 is the newest entry.
     pub fn newest(&self, index: usize) -> Option<&str> {
         self.entries.iter().rev().nth(index).map(String::as_str)
     }
@@ -120,6 +119,81 @@ impl PromptHistory {
         fs::rename(&tmp, path)
     }
 }
+
+// wired by step 4 (#1489)
+#[allow(dead_code)]
+pub trait HistoryStore: Send {
+    /// Trims `line`, moves it to the newest slot, and saves. Empty lines are ignored.
+    fn add(&mut self, line: &str) -> io::Result<()>;
+    fn latest(&self) -> Option<&str>;
+    /// Newest first.
+    fn recent(&self, n: usize) -> Vec<&str>;
+    /// `index` 0 is the newest entry.
+    fn newest(&self, index: usize) -> Option<&str>;
+}
+
+impl HistoryStore for JsonlHistory {
+    fn add(&mut self, line: &str) -> io::Result<()> {
+        JsonlHistory::add(self, line)
+    }
+
+    fn latest(&self) -> Option<&str> {
+        JsonlHistory::latest(self)
+    }
+
+    fn recent(&self, n: usize) -> Vec<&str> {
+        JsonlHistory::recent(self, n)
+    }
+
+    fn newest(&self, index: usize) -> Option<&str> {
+        JsonlHistory::newest(self, index)
+    }
+}
+
+// wired by step 4 (#1489)
+#[allow(dead_code)]
+pub struct MemoryHistory {
+    inner: JsonlHistory,
+}
+
+impl Default for MemoryHistory {
+    fn default() -> Self {
+        Self {
+            inner: JsonlHistory::in_memory(),
+        }
+    }
+}
+
+impl HistoryStore for MemoryHistory {
+    fn add(&mut self, line: &str) -> io::Result<()> {
+        HistoryStore::add(&mut self.inner, line)
+    }
+
+    fn latest(&self) -> Option<&str> {
+        HistoryStore::latest(&self.inner)
+    }
+
+    fn recent(&self, n: usize) -> Vec<&str> {
+        HistoryStore::recent(&self.inner, n)
+    }
+
+    fn newest(&self, index: usize) -> Option<&str> {
+        HistoryStore::newest(&self.inner, index)
+    }
+}
+
+// wired by step 4 (#1489)
+#[allow(dead_code)]
+pub fn build_history(
+    config: &HistoryConfig,
+    root: &Path,
+) -> (Box<dyn HistoryStore>, Option<String>) {
+    let (history, warning) = JsonlHistory::load(&config.history_file(root));
+    (Box::new(history), warning)
+}
+
+// temporary alias, removed in step 4 (#1489)
+pub type PromptHistory = JsonlHistory;
 
 #[cfg(test)]
 mod tests {
@@ -272,5 +346,56 @@ mod tests {
         assert!(warning.is_none());
         assert_eq!(history.recent(usize::MAX).len(), HISTORY_MAX);
         assert_eq!(history.latest(), Some("p3"));
+    }
+
+    #[test]
+    fn directory_path_warns_and_is_never_overwritten() {
+        let path = scratch("dir-path");
+        fs::create_dir_all(&path).unwrap();
+        let (mut history, warning) = JsonlHistory::load(&path);
+        let warning = warning.expect("unreadable warning");
+        assert!(warning.contains("unreadable"), "{warning}");
+        assert!(history.add("x").is_ok());
+        assert!(path.is_dir());
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        assert!(!PathBuf::from(tmp).exists());
+    }
+
+    #[test]
+    fn memory_history_dedupes_trims_and_caps_at_history_max() {
+        let mut history = MemoryHistory::default();
+        history.add("  a  ").unwrap();
+        history.add("b").unwrap();
+        history.add("a").unwrap();
+        assert_eq!(history.recent(10), vec!["a", "b"]);
+        assert_eq!(history.latest(), Some("a"));
+        for i in 0..=HISTORY_MAX {
+            history.add(&format!("line {i}")).unwrap();
+        }
+        let all = history.recent(usize::MAX);
+        assert_eq!(all.len(), HISTORY_MAX);
+        assert_eq!(all[0], format!("line {HISTORY_MAX}"));
+    }
+
+    #[test]
+    fn build_history_uses_config_path_relative_to_root() {
+        let root = scratch("build-root").parent().unwrap().to_path_buf();
+        fs::create_dir_all(root.join("data")).unwrap();
+        fs::write(root.join("data/h.history"), "{\"prompt\":\"from disk\"}\n").unwrap();
+        let config = HistoryConfig {
+            path: "data/h.history".to_owned(),
+        };
+        let (history, warning) = build_history(&config, &root);
+        assert!(warning.is_none());
+        assert_eq!(history.recent(10), vec!["from disk"]);
+    }
+
+    #[test]
+    fn build_history_missing_file_gives_empty_and_no_warning() {
+        let root = scratch("build-missing").parent().unwrap().to_path_buf();
+        let (history, warning) = build_history(&HistoryConfig::default(), &root);
+        assert!(warning.is_none());
+        assert!(history.recent(10).is_empty());
     }
 }

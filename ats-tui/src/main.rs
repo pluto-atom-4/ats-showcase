@@ -163,7 +163,8 @@ fn main() -> io::Result<()> {
         std::process::exit(2);
     });
     let matcher = build_matcher_with_startup(&config.suggest.matcher, &mut startup);
-    let (prompt_history, history_warning) = PromptHistory::load(&root.join("ats-tui.history"));
+    let (prompt_history, history_warning) =
+        PromptHistory::load(&config.history.history_file(&root));
     startup.extend(history_warning);
     let help_key = config.keys.help;
     let borders = config.borders;

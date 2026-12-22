@@ -327,8 +327,6 @@ impl Default for HistoryConfig {
 
 impl HistoryConfig {
     /// Resolves `path` against `root`; an absolute path is kept as-is.
-    // unused until step 3 (#1488) wires it into build_history
-    #[allow(dead_code)]
     pub fn history_file(&self, root: &Path) -> PathBuf {
         root.join(&self.path)
     }
