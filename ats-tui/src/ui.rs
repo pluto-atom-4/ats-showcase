@@ -24,7 +24,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let block = pane_block(pane.title, focused, app.borders, pane.id == "prompt");
         let body = if pane.id == "response" {
             let inner = block.inner(*rect);
-            let offset = tail_offset(&app.response, inner.width, inner.height);
+            let shown = app
+                .response
+                .len()
+                .saturating_sub(app.response.scroll_offset());
+            let offset = tail_offset(&app.response[..shown], inner.width, inner.height);
             pane_body(app, pane.id).scroll((offset, 0))
         } else {
             pane_body(app, pane.id)
@@ -350,6 +354,7 @@ fn pane_block(
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::response_log::ResponseLog;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
     use ratatui::widgets::Widget;
@@ -1203,5 +1208,69 @@ panes = [
             styled_parts("error: boom"),
             vec![("error: boom".to_string(), None)]
         );
+    }
+
+    fn response_numbered(count: usize) -> ResponseLog {
+        (0..count)
+            .map(|i| format!("row-{i:03}"))
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    fn response_text(buffer: &Buffer, rect: Rect) -> String {
+        (rect.y..rect.bottom())
+            .map(|y| {
+                (rect.x..rect.right())
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn response_pane_follows_tail_by_default() {
+        let app = App {
+            response: response_numbered(100),
+            ..App::default()
+        };
+        let buffer = render(&app, 120, 30);
+        let [_, response, _] = default_areas(120, 30);
+        let text = response_text(&buffer, response);
+        assert!(text.contains("row-099"));
+        assert!(!text.contains("row-000"));
+    }
+
+    #[test]
+    fn response_pane_renders_from_scroll_offset() {
+        let mut app = App {
+            response: response_numbered(100),
+            ..App::default()
+        };
+        app.response.scroll_by(10);
+        let buffer = render(&app, 120, 30);
+        let [_, response, _] = default_areas(120, 30);
+        let text = response_text(&buffer, response);
+        assert!(text.contains("row-089"));
+        assert!(!text.contains("row-099"));
+    }
+
+    #[test]
+    fn response_pane_offset_past_content_renders_top() {
+        let mut app = App {
+            response: response_numbered(100),
+            ..App::default()
+        };
+        app.response.scroll_by(1_000);
+        let buffer = render(&app, 120, 30);
+        let [_, response, _] = default_areas(120, 30);
+        let text = response_text(&buffer, response);
+        assert!(text.contains("row-000"));
+        assert!(!text.contains("row-099"));
+    }
+
+    #[test]
+    fn tail_offset_saturates_past_u16() {
+        let lines = vec!["x".to_string(); 70_000];
+        assert_eq!(tail_offset(&lines, 80, 1), u16::MAX);
     }
 }
