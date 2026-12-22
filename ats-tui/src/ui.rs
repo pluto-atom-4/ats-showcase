@@ -589,7 +589,7 @@ panes = [
     #[test]
     fn contrast_mode_draws_horizontal_rules_only_on_prompt() {
         let app = App {
-            response: vec!["assessment line".to_string()],
+            response: vec!["assessment line".to_string()].into(),
             ..App::default()
         }
         .with_borders(Borders::Contrast);
@@ -630,7 +630,7 @@ panes = [
     #[test]
     fn contrast_mode_keeps_title_row_clear_of_body() {
         let app = App {
-            response: vec!["assessment line".to_string()],
+            response: vec!["assessment line".to_string()].into(),
             ..App::default()
         }
         .with_borders(Borders::Contrast);
@@ -659,7 +659,7 @@ panes = [
     #[test]
     fn long_response_line_wraps_inside_narrow_pane() {
         let app = App {
-            response: vec!["error: MCP handshake failed: connection close".to_string()],
+            response: vec!["error: MCP handshake failed: connection close".to_string()].into(),
             ..App::default()
         };
         let area = Rect::new(0, 0, 20, 6);
@@ -688,7 +688,8 @@ panes = [
             response: (1..=3)
                 .map(|i| format!("first {i}"))
                 .chain((1..=3).map(|i| format!("second {i}")))
-                .collect(),
+                .collect::<Vec<String>>()
+                .into(),
             ..App::default()
         }
         .with_layout(layout.clone());
@@ -704,7 +705,7 @@ panes = [
     #[test]
     fn response_and_session_content_render() {
         let app = App {
-            response: vec!["assessment line".to_string()],
+            response: vec!["assessment line".to_string()].into(),
             sessions: vec!["session-1".to_string()],
             ..App::default()
         };
@@ -880,7 +881,10 @@ panes = [
 
     fn floating_app(lines: &[String]) -> App {
         let mut app = App {
-            response: (0..20).map(|i| format!("resp {i:02}")).collect(),
+            response: (0..20)
+                .map(|i| format!("resp {i:02}"))
+                .collect::<Vec<String>>()
+                .into(),
             ..App::default()
         };
         app.open_floating("Demo", &lines.join("\n"));

@@ -8,6 +8,7 @@ use crate::history::{HistoryStore, MemoryHistory};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
+use crate::response_log::ResponseLog;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use crate::ui::render_envelope;
 use serde_json::Value;
@@ -217,7 +218,7 @@ pub struct App {
     pub prompt: String,
     /// Char index (not byte); always <= prompt char count.
     pub cursor: usize,
-    pub response: Vec<String>,
+    pub response: ResponseLog,
     pub sessions: Vec<String>,
     pub should_quit: bool,
     pub pending: Option<Command>,
@@ -249,7 +250,6 @@ pub struct App {
     pub polling: bool,
     pub next_poll: Option<Instant>,
     pub awaiting_poll: bool,
-    pub progress_line: Option<usize>,
     pub crawl_started: Option<Instant>,
     pub request_started: Option<Instant>,
 }
@@ -261,7 +261,7 @@ impl Default for App {
             focus: Focus::default(),
             prompt: String::new(),
             cursor: 0,
-            response: Vec::new(),
+            response: ResponseLog::default(),
             sessions: Vec::new(),
             should_quit: false,
             pending: None,
@@ -290,7 +290,6 @@ impl Default for App {
             polling: false,
             next_poll: None,
             awaiting_poll: false,
-            progress_line: None,
             crawl_started: None,
             request_started: None,
         };
@@ -880,16 +879,7 @@ impl App {
             )
         });
         let line = format!("crawl {done}/{companies} companies, {jobs} jobs, {failed} failed");
-        match self
-            .progress_line
-            .filter(|&index| index < self.response.len())
-        {
-            Some(index) => self.response[index] = line,
-            None => {
-                self.progress_line = Some(self.response.len());
-                self.response.push(line);
-            }
-        }
+        self.response.set_progress(line);
     }
 
     fn fail_poll(&mut self, message: &str) {
@@ -901,7 +891,7 @@ impl App {
     fn start_polling(&mut self, job_id: String) {
         self.response.push(format!("crawl started (job {job_id})"));
         self.crawl_job = Some(job_id);
-        self.progress_line = None;
+        self.response.clear_progress();
         self.crawl_started.get_or_insert_with(Instant::now);
         self.polling = true;
         self.next_poll = Some(Instant::now() + POLL_INTERVAL);
