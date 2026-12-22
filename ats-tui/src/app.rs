@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
-use crate::history::PromptHistory;
+use crate::history::{HistoryStore, MemoryHistory};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
 use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
@@ -230,7 +230,7 @@ pub struct App {
     pub(crate) catalog: ToolCatalog,
     // pub(crate): main.rs builds App with `..App::default()`, which needs visible fields.
     pub(crate) history: Vec<String>,
-    pub(crate) prompt_history: PromptHistory,
+    pub(crate) prompt_history: Box<dyn HistoryStore>,
     pub(crate) prompt_history_warned: bool,
     pub(crate) submit_counts: HashMap<String, u32>,
     pub crawl_job: Option<String>,
@@ -271,7 +271,7 @@ impl Default for App {
             show_python: false,
             catalog: ToolCatalog::default(),
             history: Vec::new(),
-            prompt_history: PromptHistory::in_memory(),
+            prompt_history: Box::new(MemoryHistory::default()),
             prompt_history_warned: false,
             submit_counts: HashMap::new(),
             crawl_job: None,
@@ -316,7 +316,7 @@ impl App {
         self
     }
 
-    pub fn with_prompt_history(mut self, prompt_history: PromptHistory) -> Self {
+    pub fn with_prompt_history(mut self, prompt_history: Box<dyn HistoryStore>) -> Self {
         self.prompt_history = prompt_history;
         self
     }
@@ -1061,6 +1061,7 @@ fn leaf_ids(cells: &[Cell], out: &mut Vec<&'static str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::JsonlHistory;
     use serde_json::json;
 
     fn press(code: KeyCode) -> KeyEvent {
@@ -1873,12 +1874,12 @@ mod tests {
     #[test]
     fn submitted_lines_are_persisted_trimmed_and_blank_skipped() {
         let path = scratch_history_path("persist");
-        let (history, _) = PromptHistory::load(&path);
-        let mut app = App::default().with_prompt_history(history);
+        let (history, _) = JsonlHistory::load(&path);
+        let mut app = App::default().with_prompt_history(Box::new(history));
         submit_line(&mut app, "  /query python  ");
         submit_line(&mut app, "   ");
         submit_line(&mut app, "stats");
-        let (reloaded, warning) = PromptHistory::load(&path);
+        let (reloaded, warning) = JsonlHistory::load(&path);
         assert!(warning.is_none());
         assert_eq!(reloaded.recent(10), vec!["stats", "/query python"]);
     }
@@ -1888,10 +1889,10 @@ mod tests {
         let path = scratch_history_path("prefill-file");
         std::fs::write(&path, "{\"prompt\":\"stats\"}\n{\"prompt\":\"héllo\"}\n")
             .expect("write history");
-        let (history, warning) = PromptHistory::load(&path);
+        let (history, warning) = JsonlHistory::load(&path);
         assert!(warning.is_none());
         let app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         assert_eq!(app.prompt, "héllo");
         assert_eq!(app.cursor, 5);
@@ -1905,10 +1906,10 @@ mod tests {
             "{\"prompt\":\"stats\"}\nnot json\n{\"prompt\":\"query python\"}\n",
         )
         .expect("write history");
-        let (history, warning) = PromptHistory::load(&path);
+        let (history, warning) = JsonlHistory::load(&path);
         assert!(warning.is_some());
         let app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         assert_eq!(app.prompt, "query python");
         assert_eq!(app.cursor, "query python".chars().count());
@@ -1916,11 +1917,11 @@ mod tests {
 
     #[test]
     fn prefill_uses_newest_saved_prompt_with_cursor_at_end() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("a").expect("add");
         history.add("b").expect("add");
         let app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         assert_eq!(app.prompt, "b");
         assert_eq!(app.cursor, 1);
@@ -1929,10 +1930,10 @@ mod tests {
 
     #[test]
     fn prefill_cursor_counts_chars_not_bytes() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("héllo").expect("add");
         let app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         assert_eq!(app.prompt, "héllo");
         assert_eq!(app.cursor, 5);
@@ -1941,7 +1942,7 @@ mod tests {
     #[test]
     fn prefill_with_empty_history_leaves_prompt_and_shows_hint() {
         let app = App::default()
-            .with_prompt_history(PromptHistory::in_memory())
+            .with_prompt_history(Box::new(JsonlHistory::in_memory()))
             .with_prefilled_prompt();
         assert!(app.prompt.is_empty());
         assert_eq!(app.cursor, 0);
@@ -1950,10 +1951,10 @@ mod tests {
 
     #[test]
     fn startup_messages_do_not_clear_prefill() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("stats").expect("add");
         let mut app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         app.push_startup(&["prompt history: skipped 1 corrupt line(s)".to_owned()]);
         assert_eq!(app.prompt, "stats");
@@ -1962,21 +1963,21 @@ mod tests {
 
     #[test]
     fn prefill_keeps_suggestions_unset() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("/query python").expect("add");
         let app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         assert!(app.suggestions.is_none());
     }
 
     #[test]
     fn prefill_then_submit_keeps_history_without_duplicate() {
-        let mut history = PromptHistory::in_memory();
+        let mut history = JsonlHistory::in_memory();
         history.add("stats").expect("add");
         history.add("/query python").expect("add");
         let mut app = App::default()
-            .with_prompt_history(history)
+            .with_prompt_history(Box::new(history))
             .with_prefilled_prompt();
         app.handle_key(press(KeyCode::Enter));
         app.busy = false;
@@ -1996,8 +1997,8 @@ mod tests {
             .expect("scratch parent")
             .join("no-such-dir")
             .join("ats-tui.history");
-        let (history, _) = PromptHistory::load(&path);
-        let mut app = App::default().with_prompt_history(history);
+        let (history, _) = JsonlHistory::load(&path);
+        let mut app = App::default().with_prompt_history(Box::new(history));
         submit_line(&mut app, "stats");
         submit_line(&mut app, "query python");
         let warnings = app
@@ -3203,12 +3204,12 @@ mod tests {
         assert!(server_only.is_empty(), "server-only flags: {server_only:?}");
     }
 
-    fn history_with(prompts: &[&str]) -> PromptHistory {
-        let mut history = PromptHistory::in_memory();
+    fn history_with(prompts: &[&str]) -> Box<dyn HistoryStore> {
+        let mut history = JsonlHistory::in_memory();
         for prompt in prompts {
             history.add(prompt).expect("add");
         }
-        history
+        Box::new(history)
     }
 
     fn open_picker(prompts: &[&str]) -> App {
