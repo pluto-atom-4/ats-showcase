@@ -21,7 +21,10 @@ pub fn draw(frame: &mut Frame, app: &App) {
             continue;
         };
         let focused = app.focus == Focus(index);
-        let block = pane_block(pane.title, focused, app.borders, pane.id == "prompt");
+        let mut block = pane_block(pane.title, focused, app.borders, pane.id == "prompt");
+        if pane.id == "response" && app.response.has_unseen_output() {
+            block = block.title_top(Line::from(" new output ").right_aligned());
+        }
         let body = if pane.id == "response" {
             let inner = block.inner(*rect);
             let shown = app
@@ -1252,6 +1255,22 @@ panes = [
         let text = response_text(&buffer, response);
         assert!(text.contains("row-089"));
         assert!(!text.contains("row-099"));
+    }
+
+    #[test]
+    fn response_pane_shows_new_output_cue_until_tail() {
+        let mut app = App {
+            response: response_numbered(100),
+            ..App::default()
+        };
+        app.response.scroll_by(10);
+        app.response.push("row-new".to_string());
+        let [_, response, _] = default_areas(120, 30);
+        let buffer = render(&app, 120, 30);
+        assert!(response_text(&buffer, response).contains("new output"));
+        app.response.scroll_by(-11);
+        let buffer = render(&app, 120, 30);
+        assert!(!response_text(&buffer, response).contains("new output"));
     }
 
     #[test]
