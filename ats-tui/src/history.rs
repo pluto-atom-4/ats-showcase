@@ -44,11 +44,11 @@ impl JsonlHistory {
         let mut corrupt = 0usize;
         for line in text.lines().filter(|line| !line.trim().is_empty()) {
             match serde_json::from_str::<Record>(line) {
-                Ok(record) => history.insert_unique(record.prompt.trim()),
+                Ok(record) => insert_unique(&mut history.entries, record.prompt.trim()),
                 Err(_) => corrupt += 1,
             }
         }
-        history.truncate_to_max();
+        truncate_to_max(&mut history.entries);
         let warning = (corrupt > 0).then(|| {
             format!(
                 "prompt history: skipped {corrupt} corrupt line(s) in {}",
@@ -58,6 +58,7 @@ impl JsonlHistory {
         (history, warning)
     }
 
+    #[cfg(test)]
     pub fn in_memory() -> Self {
         Self::default()
     }
@@ -67,8 +68,8 @@ impl JsonlHistory {
         if prompt.is_empty() {
             return Ok(());
         }
-        self.insert_unique(prompt);
-        self.truncate_to_max();
+        insert_unique(&mut self.entries, prompt);
+        truncate_to_max(&mut self.entries);
         self.save()
     }
 
@@ -89,17 +90,6 @@ impl JsonlHistory {
         self.entries.iter().rev().nth(index).map(String::as_str)
     }
 
-    fn insert_unique(&mut self, prompt: &str) {
-        self.entries.retain(|entry| entry != prompt);
-        self.entries.push_back(prompt.to_owned());
-    }
-
-    fn truncate_to_max(&mut self) {
-        while self.entries.len() > HISTORY_MAX {
-            self.entries.pop_front();
-        }
-    }
-
     fn save(&self) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
@@ -117,6 +107,17 @@ impl JsonlHistory {
         let tmp = PathBuf::from(tmp);
         fs::write(&tmp, text)?;
         fs::rename(&tmp, path)
+    }
+}
+
+fn insert_unique(entries: &mut VecDeque<String>, prompt: &str) {
+    entries.retain(|entry| entry != prompt);
+    entries.push_back(prompt.to_owned());
+}
+
+fn truncate_to_max(entries: &mut VecDeque<String>) {
+    while entries.len() > HISTORY_MAX {
+        entries.pop_front();
     }
 }
 
@@ -148,33 +149,37 @@ impl HistoryStore for JsonlHistory {
     }
 }
 
+#[derive(Default)]
 pub struct MemoryHistory {
-    inner: JsonlHistory,
-}
-
-impl Default for MemoryHistory {
-    fn default() -> Self {
-        Self {
-            inner: JsonlHistory::in_memory(),
-        }
-    }
+    entries: VecDeque<String>,
 }
 
 impl HistoryStore for MemoryHistory {
     fn add(&mut self, line: &str) -> io::Result<()> {
-        HistoryStore::add(&mut self.inner, line)
+        let prompt = line.trim();
+        if prompt.is_empty() {
+            return Ok(());
+        }
+        insert_unique(&mut self.entries, prompt);
+        truncate_to_max(&mut self.entries);
+        Ok(())
     }
 
     fn latest(&self) -> Option<&str> {
-        HistoryStore::latest(&self.inner)
+        self.entries.back().map(String::as_str)
     }
 
     fn recent(&self, n: usize) -> Vec<&str> {
-        HistoryStore::recent(&self.inner, n)
+        self.entries
+            .iter()
+            .rev()
+            .take(n)
+            .map(String::as_str)
+            .collect()
     }
 
     fn newest(&self, index: usize) -> Option<&str> {
-        HistoryStore::newest(&self.inner, index)
+        self.entries.iter().rev().nth(index).map(String::as_str)
     }
 }
 
