@@ -203,6 +203,47 @@ mod tests {
         dir.join("ats-tui.history")
     }
 
+    fn assert_history_contract(store: &mut dyn HistoryStore) {
+        assert!(store.latest().is_none());
+        assert!(store.recent(10).is_empty());
+        assert!(store.newest(0).is_none());
+
+        store.add("   ").unwrap();
+        assert!(store.latest().is_none());
+
+        store.add("  a  ").unwrap();
+        assert_eq!(store.latest(), Some("a"));
+        store.add("b").unwrap();
+        store.add("a").unwrap();
+        assert_eq!(store.recent(10), vec!["a", "b"]);
+        assert_eq!(store.recent(1), vec!["a"]);
+        assert_eq!(store.newest(0), Some("a"));
+        assert_eq!(store.newest(1), Some("b"));
+        assert_eq!(store.newest(2), None);
+
+        for i in 0..(HISTORY_MAX + 3) {
+            store.add(&format!("line {i}")).unwrap();
+        }
+        let all = store.recent(usize::MAX);
+        assert_eq!(all.len(), HISTORY_MAX);
+        assert_eq!(all[0], format!("line {}", HISTORY_MAX + 2));
+        assert_eq!(all[HISTORY_MAX - 1], "line 3");
+        assert_eq!(store.newest(HISTORY_MAX - 1), Some("line 3"));
+        assert_eq!(store.newest(HISTORY_MAX), None);
+    }
+
+    #[test]
+    fn jsonl_in_memory_satisfies_history_contract() {
+        let mut history = JsonlHistory::in_memory();
+        assert_history_contract(&mut history);
+    }
+
+    #[test]
+    fn memory_history_satisfies_history_contract() {
+        let mut history = MemoryHistory::default();
+        assert_history_contract(&mut history);
+    }
+
     #[test]
     fn add_trims_and_ignores_blank_lines() {
         let mut history = JsonlHistory::in_memory();
