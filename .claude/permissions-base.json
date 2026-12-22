@@ -122,14 +122,14 @@
         "denied": [
           "rm -rf *",
           "git reset --hard*",
+          "git push --force*",
+          "git push -f*",
           "git clean -fd*",
           "drop *",
           "truncate *"
         ],
         "ask": [
           "rm *",
-          "git push --force*",
-          "git push -f*",
           "git rebase *",
           "npm *",
           "yarn *"
