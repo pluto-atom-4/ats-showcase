@@ -98,7 +98,7 @@ pub fn pane_areas(
     areas
 }
 
-pub const WHEEL_STEP: isize = 3;
+const WHEEL_STEP: isize = 3;
 
 pub fn wheel_delta(
     kind: MouseEventKind,
@@ -1362,7 +1362,7 @@ panes = [
         let (column, row) = (center.x + center.width / 2, center.y + center.height / 2);
         assert_eq!(
             wheel_delta(MouseEventKind::ScrollUp, column, row, response),
-            Some(3)
+            Some(WHEEL_STEP)
         );
     }
 }
