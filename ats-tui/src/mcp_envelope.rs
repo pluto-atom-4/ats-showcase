@@ -61,6 +61,33 @@ pub fn parse_envelope(text: &str) -> Result<Envelope, String> {
     serde_json::from_value(value).map_err(|e| format!("invalid envelope: {e}"))
 }
 
+pub fn envelope_lines(env: &Envelope, show_python: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    if env.ok {
+        if let Some(result) = &env.result {
+            if let Some(summary) = &result.summary {
+                lines.push(summary.clone());
+            }
+            if let Some(path) = &result.output_path {
+                lines.push(format!("output: {path}"));
+            }
+        }
+    } else if let Some(error) = &env.error {
+        let code = error.code.as_deref().unwrap_or("error");
+        let message = error.message.as_deref().unwrap_or("(no message)");
+        lines.push(format!("error [{code}]: {message}"));
+    }
+    if show_python {
+        lines.extend(
+            env.log
+                .iter()
+                .filter(|r| r.target == "mcp::python")
+                .map(|r| format!("[{}] {}", r.level, r.message)),
+        );
+    }
+    lines
+}
+
 // Reached only through JobResult's derive, which is dead outside tests until #1407.
 #[allow(dead_code)]
 fn null_as_empty<'de, D>(deserializer: D) -> Result<Vec<Value>, D::Error>
@@ -295,5 +322,66 @@ mod tests {
         assert!(
             job_from_envelope(r#"{"schema_version": 1, "ok": true, "result": null}"#).is_none()
         );
+    }
+
+    #[test]
+    fn envelope_lines_success_shows_summary_and_output_path() {
+        let env = parse_envelope(
+            r#"{"schema_version": 1, "ok": true,
+                "result": {"summary": "3 jobs found", "output_path": "/tmp/out.json"}, "log": []}"#,
+        )
+        .expect("valid envelope");
+        assert_eq!(
+            envelope_lines(&env, false),
+            ["3 jobs found", "output: /tmp/out.json"]
+        );
+    }
+
+    #[test]
+    fn envelope_lines_success_without_output_path_omits_line() {
+        let env = parse_envelope(
+            r#"{"schema_version": 1, "ok": true, "result": {"summary": "3 jobs found"}, "log": []}"#,
+        )
+        .expect("valid envelope");
+        assert_eq!(envelope_lines(&env, false), ["3 jobs found"]);
+    }
+
+    #[test]
+    fn envelope_lines_error_is_single_line() {
+        let env = parse_envelope(
+            r#"{"schema_version": 1, "ok": false,
+                "error": {"code": "E_TIMEOUT", "message": "backend timed out"}, "log": []}"#,
+        )
+        .expect("valid envelope");
+        assert_eq!(
+            envelope_lines(&env, false),
+            ["error [E_TIMEOUT]: backend timed out"]
+        );
+    }
+
+    #[test]
+    fn envelope_lines_hides_python_log_without_show_python() {
+        let env = parse_envelope(
+            r#"{"schema_version": 1, "ok": true, "result": {"summary": "s"},
+                "log": [
+                    {"level": "INFO", "target": "mcp::python", "message": "started"},
+                    {"level": "WARN", "target": "ats.search", "message": "other"}
+                ]}"#,
+        )
+        .expect("valid envelope");
+        assert_eq!(envelope_lines(&env, false), ["s"]);
+    }
+
+    #[test]
+    fn envelope_lines_shows_only_python_log_with_show_python() {
+        let env = parse_envelope(
+            r#"{"schema_version": 1, "ok": true, "result": {"summary": "s"},
+                "log": [
+                    {"level": "INFO", "target": "mcp::python", "message": "started"},
+                    {"level": "WARN", "target": "ats.search", "message": "other"}
+                ]}"#,
+        )
+        .expect("valid envelope");
+        assert_eq!(envelope_lines(&env, true), ["s", "[INFO] started"]);
     }
 }
