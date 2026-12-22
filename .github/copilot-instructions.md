@@ -89,12 +89,15 @@ async def assess_job_with_retry(job, cv, max_attempts=3):
 
 **Denied (blocked):**
 - `Bash(rm -rf *)` – Never recursive delete
-- `Bash(git push --force*)` – Never force-push
 - `Bash(git reset --hard*)` – Never hard-reset
+
+**Allowed (no prompt):**
+- `Bash(git push *)` – Push branches
 
 **Ask (confirm first):**
 - `Bash(rm *)` – Delete files
-- `Bash(git push *)` – Push any changes
+- `Bash(git push --force*)` – Force-push
+- `Bash(git push -f*)` – Force-push (short flag)
 - `Bash(git rebase *)` – Rebase branches
 - `Bash(npm *)` – NPM commands
 
