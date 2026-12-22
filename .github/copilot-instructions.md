@@ -80,7 +80,7 @@ async def assess_job_with_retry(job, cv, max_attempts=3):
 | Use `async with` for resource cleanup | Mix sync/async in same module |
 | Validate JSON responses before storing | Predict token counts; use tiktoken |
 | Test locally with `pytest -v` | Skip tests or use `--no-cov` in CI |
-| Commit frequently with clear messages | Force-push or hard-reset |
+| Commit frequently with clear messages | Hard-reset or force-push without confirmation |
 | Query via `JobStore` abstraction | Write raw SQL queries |
 
 ---
