@@ -8,7 +8,7 @@ ats-tui keeps one `PromptHistory` ([history.rs](../../ats-tui/src/history.rs)). 
 
 ## Decision
 
-Planned for #1486 implementation (#1487/#1488); not yet in code.
+Planned (not yet in code); see #1485.
 
 - Add `trait HistoryStore: Send` with `latest`, `newest`, `recent`, `add`.
 - Rename `PromptHistory` to `JsonlHistory`. `MemoryHistory` is the in-memory store.
