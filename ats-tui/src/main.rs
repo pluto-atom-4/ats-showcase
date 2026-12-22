@@ -21,11 +21,13 @@ use app::{
     App, Command, TOOL_BATCH_PROCESSOR, TOOL_CRAWL_DETAILS, TOOL_CRAWL_LIST,
     TOOL_CRAWL_LIST_CANCEL, TOOL_CRAWL_LIST_STATUS, TOOL_QUERY, TOOL_STATS,
 };
-use crossterm::event::{self, Event};
+use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
+use crossterm::execute;
 use history::build_history;
 use log::LevelFilter;
 use matcher::Matcher;
 use mcp_client::McpClient;
+use ratatui::layout::Rect;
 use ratatui::DefaultTerminal;
 use serde_json::{json, Value};
 use tokio::process::Command as ProcessCommand;
@@ -193,6 +195,7 @@ fn main() -> io::Result<()> {
     let mut calls = Calls::new();
 
     let mut terminal = ratatui::init();
+    set_mouse_capture(true);
     // Catching the unwind lets the MCP child get an explicit shutdown before the runtime drops.
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
         run(
@@ -207,7 +210,7 @@ fn main() -> io::Result<()> {
     // Tasks hold Arc clones, so they must finish before the client can be unwrapped.
     runtime.block_on(calls.tasks.shutdown());
     runtime.block_on(calls.poll_tasks.shutdown());
-    ratatui::restore();
+    restore_terminal();
 
     if let Some(client) = client.and_then(Arc::into_inner) {
         if let Err(e) = runtime.block_on(client.shutdown()) {
@@ -220,11 +223,25 @@ fn main() -> io::Result<()> {
     }
 }
 
+fn set_mouse_capture(on: bool) {
+    let mut out = io::stdout();
+    let _ = if on {
+        execute!(out, EnableMouseCapture)
+    } else {
+        execute!(out, DisableMouseCapture)
+    };
+}
+
+fn restore_terminal() {
+    set_mouse_capture(false);
+    ratatui::restore();
+}
+
 /// Restores the terminal before the default hook prints, since the hook runs before unwinding.
 fn install_panic_hook() {
     let default_hook = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
-        ratatui::restore();
+        restore_terminal();
         default_hook(info);
     }));
 }
@@ -299,11 +316,27 @@ fn run(
         }
         terminal.draw(|frame| ui::draw(frame, app))?;
         if event::poll(TICK)? {
-            if let Event::Key(key) = event::read()? {
-                app.handle_key(key);
-                if let Some(command) = app.take_pending() {
-                    dispatch(calls, runtime, client, app, command);
+            match event::read()? {
+                Event::Key(key) => {
+                    app.handle_key(key);
+                    if let Some(command) = app.take_pending() {
+                        dispatch(calls, runtime, client, app, command);
+                    }
                 }
+                Event::Mouse(m) => {
+                    let size = terminal.size()?;
+                    let rect = ui::pane_areas(
+                        Rect::new(0, 0, size.width, size.height),
+                        &app.layout,
+                        &app.visible,
+                    )
+                    .get("response")
+                    .copied();
+                    if let Some(d) = ui::wheel_delta(m.kind, m.column, m.row, rect) {
+                        app.response.scroll_by(d);
+                    }
+                }
+                _ => {}
             }
         }
     }
