@@ -1020,6 +1020,43 @@ panes = [
         );
     }
 
+    use crate::mcp_envelope::{envelope_lines, Envelope, EnvelopeResult, LogRecord};
+
+    fn success_envelope(log: Vec<LogRecord>) -> Envelope {
+        Envelope {
+            schema_version: 1,
+            ok: true,
+            result: Some(EnvelopeResult {
+                summary: Some("3 jobs found".to_string()),
+                output_path: None,
+            }),
+            error: None,
+            log,
+        }
+    }
+
+    fn record(level: &str, target: &str, message: &str) -> LogRecord {
+        LogRecord {
+            level: level.to_string(),
+            target: target.to_string(),
+            message: message.to_string(),
+            fields: None,
+        }
+    }
+
+    #[test]
+    fn envelope_render_toggles_python_lines_with_show_python() {
+        let env = success_envelope(vec![
+            record("INFO", "mcp::python", "started"),
+            record("WARN", "ats.search", "other"),
+        ]);
+        assert_eq!(envelope_lines(&env, false), ["3 jobs found"]);
+        assert_eq!(
+            envelope_lines(&env, true),
+            ["3 jobs found", "[INFO] started"]
+        );
+    }
+
     #[test]
     fn history_picker_highlights_selected_row() {
         use crate::app::HistoryPicker;
