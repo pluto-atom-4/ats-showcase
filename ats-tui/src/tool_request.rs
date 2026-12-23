@@ -93,3 +93,23 @@ fn job_args(job: Option<String>) -> Result<Value, String> {
     job.map(|id| json!({ "job_id": id }))
         .ok_or_else(|| "a job id is required".to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crawl_list_flag_names_match_server_order() {
+        let expected = [
+            "--company",
+            "--headless",
+            "--no-headless",
+            "--timeout-ms",
+            "--output-dir",
+            "--config-dir",
+            "--force",
+        ];
+        let actual: Vec<&str> = CRAWL_LIST_FLAGS.iter().map(|(name, _, _)| *name).collect();
+        assert_eq!(actual, expected);
+    }
+}
