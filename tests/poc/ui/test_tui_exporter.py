@@ -287,7 +287,6 @@ class TestExportJobs:
 
 
 def _job(job_id: str, **extra: str) -> Job:
-    """Build a minimal Job dict for selection tests."""
     job: Job = {
         "id": job_id,
         "title": f"Role {job_id}",

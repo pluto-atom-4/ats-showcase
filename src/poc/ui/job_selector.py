@@ -238,7 +238,6 @@ class JobSelectorApp(App):
         """Export selected jobs to JSON file.
 
         Reads selection state from the SelectionList widget (source of truth).
-        Ensures 'description' field is present (defaults to null) for batch processing compatibility.
         """
         job_list = self.query_one("#job_list", SelectionList)
 
@@ -250,6 +249,9 @@ class JobSelectorApp(App):
 
         try:
             result = select_and_export(self.all_jobs, selected_job_ids, self.output_path)
+            if result.count == 0:
+                self.notify("No jobs selected to export.", title="Export", timeout=3)
+                return
             self.notify(
                 f"Exported {result.count} jobs to {result.path}",
                 title="Export Complete",

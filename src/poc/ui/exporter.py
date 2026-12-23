@@ -53,7 +53,6 @@ class SelectResult:
 
 
 def _pick_jobs(jobs: list[Job], job_ids: Iterable[str]) -> tuple[list[Job], list[str]]:
-    """Return the jobs whose ids were requested, in jobs order, plus not-found warnings."""
     wanted = set(job_ids)
     picked: list[Job] = []
     found: set[str] = set()
