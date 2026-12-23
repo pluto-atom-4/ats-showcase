@@ -10,7 +10,6 @@ use ratatui::Frame;
 
 use crate::app::{App, FloatingWindow, Focus, PANES, PROMPT_FOCUS};
 use crate::config::{Borders, Cell, Direction, LayoutSection, Node};
-use crate::mcp_envelope::{envelope_lines, Envelope};
 
 const NARROW_WIDTH: u16 = 80;
 const NARROW_PANES: [(&str, u16); 3] = [("prompt", 40), ("response", 40), ("sessions", 20)];
@@ -257,13 +256,6 @@ fn highlight_ranges(line: &str) -> Vec<(Range<usize>, Style)> {
         ranges.push((sep + ENDED_SEPARATOR.len()..line.len(), ENDED_STYLE));
     }
     ranges
-}
-
-pub fn render_envelope(env: &Envelope, show_python: bool) -> Vec<Line<'static>> {
-    envelope_lines(env, show_python)
-        .into_iter()
-        .map(Line::from)
-        .collect()
 }
 
 // The input line comes first so list rows that overflow the pane are clipped, never the input.
@@ -1028,7 +1020,7 @@ panes = [
         );
     }
 
-    use crate::mcp_envelope::{EnvelopeError, EnvelopeResult, LogRecord};
+    use crate::mcp_envelope::{envelope_lines, Envelope, EnvelopeResult, LogRecord};
 
     fn success_envelope(output_path: Option<&str>, log: Vec<LogRecord>) -> Envelope {
         Envelope {
@@ -1059,84 +1051,14 @@ panes = [
         ]
     }
 
-    fn line_texts(lines: &[Line<'_>]) -> Vec<String> {
-        lines
-            .iter()
-            .map(|line| {
-                line.spans
-                    .iter()
-                    .map(|span| span.content.as_ref())
-                    .collect()
-            })
-            .collect()
-    }
-
-    #[test]
-    fn render_envelope_success_shows_summary_and_output_path() {
-        let env = success_envelope(Some("/tmp/out.json"), vec![]);
-        let lines = render_envelope(&env, false);
-        assert_eq!(
-            line_texts(&lines),
-            ["3 jobs found", "output: /tmp/out.json"]
-        );
-    }
-
-    #[test]
-    fn render_envelope_success_without_output_path_omits_line() {
-        let env = success_envelope(None, vec![]);
-        let lines = render_envelope(&env, false);
-        assert_eq!(line_texts(&lines), ["3 jobs found"]);
-    }
-
-    #[test]
-    fn render_envelope_error_shows_single_line() {
-        let env = Envelope {
-            schema_version: 1,
-            ok: false,
-            result: None,
-            error: Some(EnvelopeError {
-                code: Some("E_TIMEOUT".to_string()),
-                message: Some("backend timed out".to_string()),
-            }),
-            log: vec![],
-        };
-        let lines = render_envelope(&env, false);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(line_texts(&lines), ["error [E_TIMEOUT]: backend timed out"]);
-    }
-
-    #[test]
-    fn render_envelope_hides_python_lines_without_show_python() {
-        let env = success_envelope(None, python_log());
-        let lines = render_envelope(&env, false);
-        assert_eq!(line_texts(&lines), ["3 jobs found"]);
-    }
-
-    #[test]
-    fn render_envelope_shows_python_lines_with_show_python() {
-        let env = success_envelope(None, python_log());
-        let lines = render_envelope(&env, true);
-        let texts = line_texts(&lines);
-        assert_eq!(texts, ["3 jobs found", "[INFO] started"]);
-        assert!(!texts.iter().any(|text| text.contains("other")));
-    }
-
     #[test]
     fn envelope_render_toggles_python_lines_with_show_python() {
         let env = success_envelope(None, python_log());
-        let draw_lines = |show_python: bool| -> String {
-            let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
-            terminal
-                .draw(|frame| {
-                    let paragraph = Paragraph::new(render_envelope(&env, show_python));
-                    frame.render_widget(paragraph, frame.area());
-                })
-                .unwrap();
-            let buffer = terminal.backend().buffer();
-            (0..6).map(|y| row_text(buffer, y)).collect()
-        };
-        assert!(!draw_lines(false).contains("[INFO] started"));
-        assert!(draw_lines(true).contains("[INFO] started"));
+        assert_eq!(envelope_lines(&env, false), ["3 jobs found"]);
+        assert_eq!(
+            envelope_lines(&env, true),
+            ["3 jobs found", "[INFO] started"]
+        );
     }
 
     #[test]
