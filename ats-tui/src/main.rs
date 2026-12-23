@@ -7,6 +7,7 @@ mod mcp_client;
 mod mcp_envelope;
 mod response_log;
 mod tool_catalog;
+mod tool_request;
 mod ui;
 
 use std::env;
@@ -17,10 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use app::{
-    App, Command, TOOL_BATCH_PROCESSOR, TOOL_CRAWL_DETAILS, TOOL_CRAWL_LIST,
-    TOOL_CRAWL_LIST_CANCEL, TOOL_CRAWL_LIST_STATUS, TOOL_QUERY, TOOL_STATS,
-};
+use app::{App, Command};
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
 use crossterm::execute;
 use history::build_history;
@@ -29,12 +27,17 @@ use matcher::Matcher;
 use mcp_client::McpClient;
 use ratatui::layout::Rect;
 use ratatui::DefaultTerminal;
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 use tokio::process::Command as ProcessCommand;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinSet;
 use tool_catalog::ToolCatalog;
+use tool_request::tool_request;
+#[cfg(test)]
+use tool_request::CRAWL_LIST_FLAGS;
 
 const DEFAULT_MCP_CMD: &str = "uv run python mcp-server";
 const DEFAULT_CONFIG_FILE: &str = "ats-tui.toml";
@@ -343,95 +346,6 @@ fn run(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-enum Kind {
-    Text,
-    Int,
-    Switch(bool),
-}
-
-/// Prompt flag, JSON key, and value kind; the MCP wrapper adds the server-side arguments.
-type FlagSpec = (&'static str, &'static str, Kind);
-
-const CRAWL_LIST_FLAGS: &[FlagSpec] = &[
-    ("--company", "company", Kind::Text),
-    ("--headless", "headless", Kind::Switch(true)),
-    ("--no-headless", "headless", Kind::Switch(false)),
-    ("--timeout-ms", "timeout_ms", Kind::Int),
-    ("--output-dir", "output_dir", Kind::Text),
-    ("--config-dir", "config_dir", Kind::Text),
-    ("--force", "force", Kind::Switch(true)),
-];
-const CRAWL_DETAILS_FLAGS: &[FlagSpec] = &[
-    ("--input", "input", Kind::Text),
-    ("--max-jobs", "max_jobs", Kind::Int),
-];
-const BATCH_PROCESSOR_FLAGS: &[FlagSpec] = &[
-    ("--input-path", "input_path", Kind::Text),
-    ("--company", "company", Kind::Text),
-];
-
-fn flags_to_json(args: &[String], allowed: &[FlagSpec]) -> Result<Value, String> {
-    let mut map = serde_json::Map::new();
-    let mut tokens = args.iter();
-    while let Some(flag) = tokens.next() {
-        let Some((_, key, kind)) = allowed.iter().find(|(name, _, _)| *name == flag.as_str())
-        else {
-            return Err(format!("unknown argument `{flag}`"));
-        };
-        let value = match kind {
-            Kind::Switch(on) => json!(on),
-            Kind::Text => {
-                let raw = tokens
-                    .next()
-                    .ok_or_else(|| format!("{flag} needs a value"))?;
-                json!(raw)
-            }
-            Kind::Int => {
-                let raw = tokens
-                    .next()
-                    .ok_or_else(|| format!("{flag} needs a value"))?;
-                let number = raw
-                    .parse::<u64>()
-                    .map_err(|_| format!("{flag} needs a whole number"))?;
-                json!(number)
-            }
-        };
-        map.insert((*key).to_owned(), value);
-    }
-    Ok(Value::Object(map))
-}
-
-/// The MCP tool and JSON arguments for a command; `Ok(None)` when no tool is called.
-fn tool_request(command: Command) -> Result<Option<(&'static str, Value)>, String> {
-    Ok(match command {
-        Command::Usage => None,
-        Command::Stats => Some((TOOL_STATS, json!({}))),
-        Command::Query { keyword, min_score } => Some((
-            TOOL_QUERY,
-            json!({ "keyword": keyword, "min_score": min_score }),
-        )),
-        Command::CrawlList { args } => {
-            Some((TOOL_CRAWL_LIST, flags_to_json(&args, CRAWL_LIST_FLAGS)?))
-        }
-        Command::CrawlListStatus { job } => Some((TOOL_CRAWL_LIST_STATUS, job_args(job)?)),
-        Command::CrawlListCancel { job } => Some((TOOL_CRAWL_LIST_CANCEL, job_args(job)?)),
-        Command::CrawlDetails { args } => Some((
-            TOOL_CRAWL_DETAILS,
-            flags_to_json(&args, CRAWL_DETAILS_FLAGS)?,
-        )),
-        Command::BatchProcessor { args } => Some((
-            TOOL_BATCH_PROCESSOR,
-            flags_to_json(&args, BATCH_PROCESSOR_FLAGS)?,
-        )),
-    })
-}
-
-fn job_args(job: Option<String>) -> Result<Value, String> {
-    job.map(|id| json!({ "job_id": id }))
-        .ok_or_else(|| "a job id is required".to_owned())
-}
-
 fn dispatch(
     calls: &mut Calls,
     runtime: &Runtime,
@@ -686,21 +600,6 @@ mod tests {
                 json!({ "company": "Acme", "headless": false, "timeout_ms": 5000 })
             )))
         );
-    }
-
-    #[test]
-    fn crawl_list_flag_names_match_server_order() {
-        let expected = [
-            "--company",
-            "--headless",
-            "--no-headless",
-            "--timeout-ms",
-            "--output-dir",
-            "--config-dir",
-            "--force",
-        ];
-        let actual: Vec<&str> = CRAWL_LIST_FLAGS.iter().map(|(name, _, _)| *name).collect();
-        assert_eq!(actual, expected);
     }
 
     #[test]
