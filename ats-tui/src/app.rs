@@ -7,10 +7,9 @@ use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::history::{HistoryStore, MemoryHistory};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
-use crate::mcp_envelope::{parse_job_result, Envelope, JobResult};
+use crate::mcp_envelope::{envelope_lines, parse_job_result, Envelope, JobResult};
 use crate::response_log::ResponseLog;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
-use crate::ui::render_envelope;
 use serde_json::Value;
 
 const USAGE_HINT: &str = "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
@@ -789,8 +788,7 @@ impl App {
                         finished_crawl = self.crawl_started.take();
                     }
                 }
-                let lines = render_envelope(&env, self.show_python);
-                self.response.extend(lines.iter().map(ToString::to_string));
+                self.response.extend(envelope_lines(&env, self.show_python));
                 if let Some(started) = finished_crawl {
                     self.response
                         .push(finish_line(TOOL_CRAWL_LIST, started.elapsed()));
