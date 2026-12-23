@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from src.poc.ui.exporter import ensure_work_dir, export_jobs
+from src.poc.ui.exporter import (
+    SelectResult,
+    _pick_jobs,
+    ensure_work_dir,
+    export_jobs,
+    select_and_export,
+)
 from src.poc.ui.loader import Job
 
 
@@ -278,3 +284,98 @@ class TestExportJobs:
 
             assert "\n" in content
             assert "  " in content
+
+
+def _job(job_id: str, **extra: str) -> Job:
+    """Build a minimal Job dict for selection tests."""
+    job: Job = {
+        "id": job_id,
+        "title": f"Role {job_id}",
+        "company": "Corp",
+        "location": "Place",
+        "status": "pending_review",
+    }
+    job.update(extra)  # type: ignore[typeddict-item]
+    return job
+
+
+class TestPickJobs:
+    """Tests for _pick_jobs helper."""
+
+    def test_pick_jobs_keeps_jobs_list_order(self) -> None:
+        """_pick_jobs should return picked jobs in jobs-list order, not id order."""
+        jobs = [_job("a"), _job("b"), _job("c")]
+
+        picked, warnings = _pick_jobs(jobs, ["c", "a"])
+
+        assert [j["id"] for j in picked] == ["a", "c"]
+        assert warnings == []
+
+    def test_pick_jobs_sets_description_none_when_missing(self) -> None:
+        """_pick_jobs should default a missing description to None."""
+        picked, _ = _pick_jobs([_job("a")], ["a"])
+
+        assert picked[0]["description"] is None
+
+    def test_pick_jobs_keeps_existing_description(self) -> None:
+        """_pick_jobs should not overwrite an existing description."""
+        picked, _ = _pick_jobs([_job("a", description="kept")], ["a"])
+
+        assert picked[0]["description"] == "kept"
+
+    def test_pick_jobs_warns_on_unknown_id(self) -> None:
+        """_pick_jobs should report each requested id that is not found."""
+        picked, warnings = _pick_jobs([_job("a")], ["a", "zzz"])
+
+        assert [j["id"] for j in picked] == ["a"]
+        assert warnings == ["job not found: zzz"]
+
+
+class TestSelectAndExport:
+    """Tests for select_and_export function."""
+
+    def test_select_and_export_writes_only_selected_in_all_jobs_order(self) -> None:
+        """select_and_export should write selected jobs in all_jobs order."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "work" / "selected.json"
+            jobs = [_job("a"), _job("b"), _job("c")]
+
+            result = select_and_export(jobs, {"c", "a"}, output_path)
+
+            assert result == SelectResult(count=2, path=output_path, warnings=[])
+            with open(output_path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            assert [j["id"] for j in loaded] == ["a", "c"]
+
+    def test_select_and_export_adds_description_default(self) -> None:
+        """Exported jobs should carry description null when it was missing."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "selected.json"
+
+            select_and_export([_job("a")], ["a"], output_path)
+
+            with open(output_path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            assert loaded[0]["description"] is None
+
+    def test_select_and_export_unknown_id_warns_and_succeeds(self) -> None:
+        """An unknown id should produce a warning, not an error."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "selected.json"
+
+            result = select_and_export([_job("a")], ["a", "missing"], output_path)
+
+            assert result.count == 1
+            assert result.warnings == ["job not found: missing"]
+            assert output_path.exists()
+
+    def test_select_and_export_empty_selection_writes_no_file(self) -> None:
+        """An empty selection should return count 0 and not create the file."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            output_path = Path(tmpdir) / "selected.json"
+
+            result = select_and_export([_job("a")], [], output_path)
+
+            assert result.count == 0
+            assert result.path == output_path
+            assert not output_path.exists()
