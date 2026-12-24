@@ -12,14 +12,16 @@ use crate::response_log::ResponseLog;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use serde_json::Value;
 
-const USAGE_HINT: &str = "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
-const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
+const USAGE_HINT: &str = "usage: /stats | /jobs | /select <job_id>... | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
+const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /jobs | /select <job_id>... | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
 const WAITING_HINT: &str = "[waiting...]";
 const NO_HISTORY_HINT: &str = "No previous prompt in history.";
 const FLOATING_PAGE: i16 = 10;
-const COMMAND_WORDS: [&str; 7] = [
+const COMMAND_WORDS: [&str; 9] = [
     "stats",
     "query",
+    "jobs",
+    "select",
     "crawl_list",
     "crawl_details",
     "batch_processor",
@@ -37,10 +39,14 @@ pub(crate) const TOOL_CRAWL_DETAILS: &str = "crawl_details";
 pub(crate) const TOOL_BATCH_PROCESSOR: &str = "batch_processor";
 pub(crate) const TOOL_CRAWL_LIST_STATUS: &str = "crawl_list_status";
 pub(crate) const TOOL_CRAWL_LIST_CANCEL: &str = "crawl_list_cancel";
+pub(crate) const TOOL_LIST_JOBS: &str = "list_jobs";
+pub(crate) const TOOL_SELECT_JOBS: &str = "select_jobs";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Stats,
+    ListJobs,
+    SelectJobs { ids: Vec<String> },
     Query { keyword: String, min_score: i64 },
     CrawlList { args: Vec<String> },
     CrawlListStatus { job: Option<String> },
@@ -59,6 +65,8 @@ pub fn parse_command(input: &str) -> Command {
     let args: Vec<&str> = parts.collect();
     match word.as_deref() {
         Some("stats") if args.is_empty() => Command::Stats,
+        Some("jobs") if args.is_empty() => Command::ListJobs,
+        Some("select") if !args.is_empty() => Command::SelectJobs { ids: owned(&args) },
         Some("query") => parse_query(&args),
         Some("crawl_list") => Command::CrawlList { args: owned(&args) },
         Some("crawl_list_status") => {
@@ -165,6 +173,8 @@ fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
     format!(
         "Commands:\n\
 /stats\n\
+/jobs\n\
+/select <job_id>...\n\
 /query <keyword> [min_score]\n\
 /crawl_list\n\
 /crawl_list_status [job_id]\n\
@@ -936,16 +946,20 @@ impl App {
             self.response.push(non_command_reply(&line).to_owned());
         } else {
             self.record_submission(&line);
-            self.response.push(WAITING_HINT.to_owned());
-            self.busy = true;
-            self.in_flight = tool_name(&command);
-            self.crawl_all_in_flight = is_crawl_all(&command);
-            self.request_started = Some(Instant::now());
-            if matches!(command, Command::CrawlList { .. }) && !self.polling {
-                self.crawl_started = Some(Instant::now());
-            }
+            self.begin_call(&command);
         }
         self.pending = Some(command);
+    }
+
+    fn begin_call(&mut self, command: &Command) {
+        self.response.push(WAITING_HINT.to_owned());
+        self.busy = true;
+        self.in_flight = tool_name(command);
+        self.crawl_all_in_flight = is_crawl_all(command);
+        self.request_started = Some(Instant::now());
+        if matches!(command, Command::CrawlList { .. }) && !self.polling {
+            self.crawl_started = Some(Instant::now());
+        }
     }
 
     fn rebuild_candidates(&mut self) {
@@ -1007,6 +1021,8 @@ fn tool_name(command: &Command) -> Option<&'static str> {
     match command {
         Command::Usage => None,
         Command::Stats => Some(TOOL_STATS),
+        Command::ListJobs => Some(TOOL_LIST_JOBS),
+        Command::SelectJobs { .. } => Some(TOOL_SELECT_JOBS),
         Command::Query { .. } => Some(TOOL_QUERY),
         Command::CrawlList { .. } => Some(TOOL_CRAWL_LIST),
         Command::CrawlListStatus { .. } => Some(TOOL_CRAWL_LIST_STATUS),
@@ -1020,6 +1036,8 @@ fn tool_for_word(word: &str) -> Option<&'static str> {
     match word {
         "stats" => Some(TOOL_STATS),
         "query" => Some(TOOL_QUERY),
+        "jobs" => Some(TOOL_LIST_JOBS),
+        "select" => Some(TOOL_SELECT_JOBS),
         "crawl_list" => Some(TOOL_CRAWL_LIST),
         "crawl_list_status" => Some(TOOL_CRAWL_LIST_STATUS),
         "crawl_list_cancel" => Some(TOOL_CRAWL_LIST_CANCEL),
@@ -1464,6 +1482,33 @@ mod tests {
     }
 
     #[test]
+    fn parse_jobs_and_select_commands() {
+        assert_eq!(parse_command("/jobs"), Command::ListJobs);
+        assert_eq!(parse_command("  /JOBS  "), Command::ListJobs);
+        assert_eq!(parse_command("/jobs all"), Command::Usage);
+        assert_eq!(
+            parse_command("/select job-1 job-2"),
+            Command::SelectJobs {
+                ids: vec!["job-1".to_owned(), "job-2".to_owned()]
+            }
+        );
+        assert_eq!(parse_command("/select"), Command::Usage);
+    }
+
+    #[test]
+    fn jobs_and_select_are_command_words_mapped_to_tools() {
+        assert!(COMMAND_WORDS.contains(&"jobs"));
+        assert!(COMMAND_WORDS.contains(&"select"));
+        assert_eq!(tool_for_word("jobs"), Some(TOOL_LIST_JOBS));
+        assert_eq!(tool_for_word("select"), Some(TOOL_SELECT_JOBS));
+        assert_eq!(tool_name(&Command::ListJobs), Some(TOOL_LIST_JOBS));
+        assert_eq!(
+            tool_name(&Command::SelectJobs { ids: vec![] }),
+            Some(TOOL_SELECT_JOBS)
+        );
+    }
+
+    #[test]
     fn parse_line_without_slash_is_usage() {
         assert_eq!(parse_command("stats"), Command::Usage);
         assert_eq!(parse_command("query python"), Command::Usage);
@@ -1779,6 +1824,8 @@ mod tests {
         );
         assert!(UNKNOWN_HINT.contains("/stats"));
         assert!(UNKNOWN_HINT.contains("/batch_processor"));
+        assert!(UNKNOWN_HINT.contains("/jobs"));
+        assert!(UNKNOWN_HINT.contains("/select <job_id>"));
         assert_eq!(app.take_pending(), Some(Command::Usage));
         assert!(!app.busy);
     }
@@ -3532,6 +3579,16 @@ mod tests {
         assert_eq!(app.prompt, "ab");
         type_line(&mut app, "r");
         assert_eq!(app.prompt, "abr");
+    }
+
+    #[test]
+    fn help_lists_jobs_and_select_commands() {
+        let mut app = App::default();
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        let help = window.lines.join("\n");
+        assert!(help.contains("/jobs\n"));
+        assert!(help.contains("/select <job_id>...\n"));
     }
 
     #[test]
