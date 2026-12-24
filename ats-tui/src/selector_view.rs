@@ -18,7 +18,7 @@ pub fn centred_area(area: Rect) -> Rect {
 }
 
 #[allow(dead_code)]
-pub fn draw(frame: &mut Frame, state: &SelectorState) {
+pub fn draw(frame: &mut Frame, state: &SelectorState, confirm_armed: bool) {
     let area = centred_area(frame.area());
     frame.render_widget(Clear, area);
     let block = Block::bordered().title("Jobs");
@@ -43,7 +43,7 @@ pub fn draw(frame: &mut Frame, state: &SelectorState) {
     let count = (0..state.rows().len())
         .filter(|&index| state.is_selected(index))
         .count();
-    if count > 0 {
+    if confirm_armed && count > 0 {
         frame.render_widget(format!("Confirm {count} selected? [Y/N]"), confirm_area);
     }
 }
@@ -106,7 +106,7 @@ mod tests {
         state.toggle_at_cursor();
         state.move_cursor(1);
         let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
-        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        terminal.draw(|frame| draw(frame, &state, true)).unwrap();
         let buffer = terminal.backend().buffer().clone();
         let area = centred_area(buffer.area);
         let first = line(&buffer, area.y + 1);
@@ -121,7 +121,18 @@ mod tests {
     fn draw_without_selection_leaves_confirm_row_blank() {
         let state = SelectorState::new(vec![row("a")]);
         let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
-        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        terminal.draw(|frame| draw(frame, &state, true)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let area = centred_area(buffer.area);
+        assert!(!line(&buffer, area.y + area.height - 2).contains("[Y/N]"));
+    }
+
+    #[test]
+    fn draw_hides_confirm_line_until_armed() {
+        let mut state = SelectorState::new(vec![row("a")]);
+        state.toggle_at_cursor();
+        let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
+        terminal.draw(|frame| draw(frame, &state, false)).unwrap();
         let buffer = terminal.backend().buffer().clone();
         let area = centred_area(buffer.area);
         assert!(!line(&buffer, area.y + area.height - 2).contains("[Y/N]"));
