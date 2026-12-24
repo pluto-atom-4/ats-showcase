@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use crate::app::{
     Command, TOOL_BATCH_PROCESSOR, TOOL_CRAWL_DETAILS, TOOL_CRAWL_LIST, TOOL_CRAWL_LIST_CANCEL,
-    TOOL_CRAWL_LIST_STATUS, TOOL_QUERY, TOOL_STATS,
+    TOOL_CRAWL_LIST_STATUS, TOOL_LIST_JOBS, TOOL_QUERY, TOOL_SELECT_JOBS, TOOL_STATS,
 };
 
 #[derive(Clone, Copy)]
@@ -69,6 +69,8 @@ pub(crate) fn tool_request(command: Command) -> Result<Option<(&'static str, Val
     Ok(match command {
         Command::Usage => None,
         Command::Stats => Some((TOOL_STATS, json!({}))),
+        Command::ListJobs => Some((TOOL_LIST_JOBS, json!({}))),
+        Command::SelectJobs { ids } => Some((TOOL_SELECT_JOBS, json!({ "job_ids": ids }))),
         Command::Query { keyword, min_score } => Some((
             TOOL_QUERY,
             json!({ "keyword": keyword, "min_score": min_score }),
@@ -97,6 +99,20 @@ fn job_args(job: Option<String>) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jobs_and_select_build_their_requests() {
+        assert_eq!(
+            tool_request(Command::ListJobs),
+            Ok(Some((TOOL_LIST_JOBS, json!({}))))
+        );
+        assert_eq!(
+            tool_request(Command::SelectJobs {
+                ids: vec!["a".to_owned(), "b".to_owned()]
+            }),
+            Ok(Some((TOOL_SELECT_JOBS, json!({ "job_ids": ["a", "b"] }))))
+        );
+    }
 
     #[test]
     fn crawl_list_flag_names_match_server_order() {

@@ -17,9 +17,11 @@ const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword
 const WAITING_HINT: &str = "[waiting...]";
 const NO_HISTORY_HINT: &str = "No previous prompt in history.";
 const FLOATING_PAGE: i16 = 10;
-const COMMAND_WORDS: [&str; 7] = [
+const COMMAND_WORDS: [&str; 9] = [
     "stats",
     "query",
+    "jobs",
+    "select",
     "crawl_list",
     "crawl_details",
     "batch_processor",
@@ -37,10 +39,14 @@ pub(crate) const TOOL_CRAWL_DETAILS: &str = "crawl_details";
 pub(crate) const TOOL_BATCH_PROCESSOR: &str = "batch_processor";
 pub(crate) const TOOL_CRAWL_LIST_STATUS: &str = "crawl_list_status";
 pub(crate) const TOOL_CRAWL_LIST_CANCEL: &str = "crawl_list_cancel";
+pub(crate) const TOOL_LIST_JOBS: &str = "list_jobs";
+pub(crate) const TOOL_SELECT_JOBS: &str = "select_jobs";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Stats,
+    ListJobs,
+    SelectJobs { ids: Vec<String> },
     Query { keyword: String, min_score: i64 },
     CrawlList { args: Vec<String> },
     CrawlListStatus { job: Option<String> },
@@ -59,6 +65,8 @@ pub fn parse_command(input: &str) -> Command {
     let args: Vec<&str> = parts.collect();
     match word.as_deref() {
         Some("stats") if args.is_empty() => Command::Stats,
+        Some("jobs") if args.is_empty() => Command::ListJobs,
+        Some("select") if !args.is_empty() => Command::SelectJobs { ids: owned(&args) },
         Some("query") => parse_query(&args),
         Some("crawl_list") => Command::CrawlList { args: owned(&args) },
         Some("crawl_list_status") => {
@@ -1011,6 +1019,8 @@ fn tool_name(command: &Command) -> Option<&'static str> {
     match command {
         Command::Usage => None,
         Command::Stats => Some(TOOL_STATS),
+        Command::ListJobs => Some(TOOL_LIST_JOBS),
+        Command::SelectJobs { .. } => Some(TOOL_SELECT_JOBS),
         Command::Query { .. } => Some(TOOL_QUERY),
         Command::CrawlList { .. } => Some(TOOL_CRAWL_LIST),
         Command::CrawlListStatus { .. } => Some(TOOL_CRAWL_LIST_STATUS),
@@ -1024,6 +1034,8 @@ fn tool_for_word(word: &str) -> Option<&'static str> {
     match word {
         "stats" => Some(TOOL_STATS),
         "query" => Some(TOOL_QUERY),
+        "jobs" => Some(TOOL_LIST_JOBS),
+        "select" => Some(TOOL_SELECT_JOBS),
         "crawl_list" => Some(TOOL_CRAWL_LIST),
         "crawl_list_status" => Some(TOOL_CRAWL_LIST_STATUS),
         "crawl_list_cancel" => Some(TOOL_CRAWL_LIST_CANCEL),
@@ -1464,6 +1476,33 @@ mod tests {
             Command::BatchProcessor {
                 args: vec!["--input-path".to_owned(), "x.json".to_owned()]
             }
+        );
+    }
+
+    #[test]
+    fn parse_jobs_and_select_commands() {
+        assert_eq!(parse_command("/jobs"), Command::ListJobs);
+        assert_eq!(parse_command("  /JOBS  "), Command::ListJobs);
+        assert_eq!(parse_command("/jobs all"), Command::Usage);
+        assert_eq!(
+            parse_command("/select job-1 job-2"),
+            Command::SelectJobs {
+                ids: vec!["job-1".to_owned(), "job-2".to_owned()]
+            }
+        );
+        assert_eq!(parse_command("/select"), Command::Usage);
+    }
+
+    #[test]
+    fn jobs_and_select_are_command_words_mapped_to_tools() {
+        assert!(COMMAND_WORDS.contains(&"jobs"));
+        assert!(COMMAND_WORDS.contains(&"select"));
+        assert_eq!(tool_for_word("jobs"), Some(TOOL_LIST_JOBS));
+        assert_eq!(tool_for_word("select"), Some(TOOL_SELECT_JOBS));
+        assert_eq!(tool_name(&Command::ListJobs), Some(TOOL_LIST_JOBS));
+        assert_eq!(
+            tool_name(&Command::SelectJobs { ids: vec![] }),
+            Some(TOOL_SELECT_JOBS)
         );
     }
 
