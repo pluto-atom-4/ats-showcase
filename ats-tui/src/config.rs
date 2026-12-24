@@ -232,6 +232,7 @@ pub struct KeysConfig {
     pub focus_response: Chord,
     #[serde(deserialize_with = "focus_sessions_chord")]
     pub focus_sessions: Chord,
+    pub jobs: Chord,
 }
 
 impl Default for KeysConfig {
@@ -241,6 +242,10 @@ impl Default for KeysConfig {
             focus_prompt: Chord::alt_digit('1'),
             focus_response: Chord::alt_digit('2'),
             focus_sessions: Chord::alt_digit('3'),
+            jobs: Chord {
+                modifiers: KeyModifiers::ALT,
+                code: KeyCode::Char('j'),
+            },
         }
     }
 }
@@ -252,6 +257,7 @@ fn check_key_clashes(keys: &KeysConfig) -> Result<(), (&'static str, String)> {
         ("keys.focus_prompt", keys.focus_prompt),
         ("keys.focus_response", keys.focus_response),
         ("keys.focus_sessions", keys.focus_sessions),
+        ("keys.jobs", keys.jobs),
     ];
     for (i, (name, chord)) in bindings.iter().enumerate() {
         if let Some((other, _)) = bindings[..i].iter().find(|(_, other)| other == chord) {
@@ -1629,6 +1635,16 @@ mod tests {
         let message = keys_message("hiddenclash", &body);
         assert!(message.contains("keys.focus_sessions"), "{message}");
         assert!(message.contains("keys.focus_response"), "{message}");
+    }
+
+    #[test]
+    fn keys_jobs_override_parses_and_clashes_are_rejected() {
+        let config: Config = toml::from_str("[keys]\njobs = \"ctrl+k\"\n").unwrap();
+        assert_eq!(config.keys.jobs, Chord::parse("ctrl+k").unwrap());
+        assert_eq!(KeysConfig::default().jobs, Chord::parse("alt+j").unwrap());
+        let message = keys_message("jobsclash", "[keys]\njobs = \"alt+h\"\n");
+        assert!(message.contains("keys.jobs"), "{message}");
+        assert!(message.contains("keys.help"), "{message}");
     }
 
     #[test]
