@@ -12,8 +12,8 @@ use crate::response_log::ResponseLog;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use serde_json::Value;
 
-const USAGE_HINT: &str = "usage: /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
-const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
+const USAGE_HINT: &str = "usage: /stats | /jobs | /select <job_id>... | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
+const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /jobs | /select <job_id>... | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
 const WAITING_HINT: &str = "[waiting...]";
 const NO_HISTORY_HINT: &str = "No previous prompt in history.";
 const FLOATING_PAGE: i16 = 10;
@@ -173,6 +173,8 @@ fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
     format!(
         "Commands:\n\
 /stats\n\
+/jobs\n\
+/select <job_id>...\n\
 /query <keyword> [min_score]\n\
 /crawl_list\n\
 /crawl_list_status [job_id]\n\
@@ -1822,6 +1824,8 @@ mod tests {
         );
         assert!(UNKNOWN_HINT.contains("/stats"));
         assert!(UNKNOWN_HINT.contains("/batch_processor"));
+        assert!(UNKNOWN_HINT.contains("/jobs"));
+        assert!(UNKNOWN_HINT.contains("/select <job_id>"));
         assert_eq!(app.take_pending(), Some(Command::Usage));
         assert!(!app.busy);
     }
@@ -3575,6 +3579,16 @@ mod tests {
         assert_eq!(app.prompt, "ab");
         type_line(&mut app, "r");
         assert_eq!(app.prompt, "abr");
+    }
+
+    #[test]
+    fn help_lists_jobs_and_select_commands() {
+        let mut app = App::default();
+        app.handle_key(alt('h'));
+        let (window, _) = app.floating.as_ref().expect("help open");
+        let help = window.lines.join("\n");
+        assert!(help.contains("/jobs\n"));
+        assert!(help.contains("/select <job_id>...\n"));
     }
 
     #[test]
