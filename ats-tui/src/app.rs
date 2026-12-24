@@ -166,7 +166,7 @@ fn focus_table(keys: &KeysConfig) -> Vec<(Chord, Focus)> {
     ]
 }
 
-fn help_text(help_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
+fn help_text(help_key: &Chord, jobs_key: &Chord, focus_keys: &[(Chord, Focus)]) -> String {
     let focus = focus_keys
         .iter()
         .map(|(chord, _)| chord.label())
@@ -190,10 +190,11 @@ Ctrl+R history picker\n\
 {focus} focus prompt/response/sessions\n\
 {} this help\n\
 Alt+q quit\n\
-Alt+j job selector\n\
+{} job selector\n\
 Ctrl+C quit\n\
 Help window: Esc close, Up/Down/PageUp/PageDown scroll",
-        help_key.label()
+        help_key.label(),
+        jobs_key.label()
     )
 }
 
@@ -223,13 +224,6 @@ pub struct JobSelector {
 struct JobListing {
     jobs: Vec<JobRow>,
     warnings: Vec<String>,
-}
-
-fn jobs_chord() -> Chord {
-    Chord {
-        modifiers: KeyModifiers::ALT,
-        code: KeyCode::Char('j'),
-    }
 }
 
 fn picker_entries(history: &dyn HistoryStore, query: &str) -> Vec<String> {
@@ -266,6 +260,7 @@ pub struct App {
     pub visible: Vec<&'static str>,
     pub matcher: Box<dyn Matcher>,
     pub help_key: Chord,
+    pub jobs_key: Chord,
     pub focus_keys: Vec<(Chord, Focus)>,
     pub key_log: Box<dyn KeyLog>,
     pub in_flight: Option<&'static str>,
@@ -308,6 +303,7 @@ impl Default for App {
             borders: Borders::default(),
             visible: PANES.iter().map(|pane| pane.id).collect(),
             help_key: Chord::DEFAULT_HELP,
+            jobs_key: KeysConfig::default().jobs,
             focus_keys: focus_table(&KeysConfig::default()),
             key_log: Box::new(NoKeyLog),
             in_flight: None,
@@ -356,6 +352,7 @@ impl App {
 
     pub fn with_focus_keys(mut self, keys: &KeysConfig) -> Self {
         self.focus_keys = focus_table(keys);
+        self.jobs_key = keys.jobs;
         self
     }
 
@@ -404,10 +401,13 @@ impl App {
             return;
         }
         if self.help_key.matches(&key) {
-            self.open_floating("Help", &help_text(&self.help_key, &self.focus_keys));
+            self.open_floating(
+                "Help",
+                &help_text(&self.help_key, &self.jobs_key, &self.focus_keys),
+            );
             return;
         }
-        if jobs_chord().matches(&key) && !self.busy {
+        if self.jobs_key.matches(&key) && !self.busy {
             self.request_job_list();
             return;
         }
@@ -4005,6 +4005,16 @@ mod job_selector_tests {
             "{lines:?}"
         );
         assert!(lines.contains(&"no jobs in data/work"), "{lines:?}");
+    }
+
+    #[test]
+    fn configured_jobs_chord_opens_selector_and_replaces_default() {
+        let config: crate::config::Config = toml::from_str("[keys]\njobs = \"ctrl+k\"\n").unwrap();
+        let mut app = App::default().with_focus_keys(&config.keys);
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::ALT));
+        assert!(app.take_pending().is_none());
+        app.handle_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        assert_eq!(app.take_pending(), Some(Command::ListJobs));
     }
 
     #[test]
