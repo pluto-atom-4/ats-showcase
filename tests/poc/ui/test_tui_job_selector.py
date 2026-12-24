@@ -3,6 +3,7 @@
 import json
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from textual.widgets import SelectionList, Static
@@ -744,6 +745,38 @@ class TestOnMountLoadsFromInputDir:
 
 class TestActionExportSelected:
     """Tests for action_export_selected method (Issue #340)."""
+
+    def test_action_export_selected_stale_id_reports_no_selection(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A selected id missing from all_jobs should notify 'No jobs selected', not 'Export Complete'."""
+        output_path = tmp_path / "selected.json"
+        jobs: list[Job] = [
+            {
+                "id": "j1",
+                "title": "Role",
+                "company": "Corp",
+                "location": "Place",
+                "status": "pending_review",
+            }
+        ]
+        app = JobSelectorApp(jobs=jobs, warnings=[], output_path=output_path)
+        notices: list[tuple[str, str | None]] = []
+        monkeypatch.setattr(
+            app,
+            "query_one",
+            lambda *args, **kwargs: SimpleNamespace(selected=["ghost"]),
+        )
+        monkeypatch.setattr(
+            app,
+            "notify",
+            lambda message, **kwargs: notices.append((message, kwargs.get("title"))),
+        )
+
+        app.action_export_selected()
+
+        assert notices == [("No jobs selected to export.", "Export")]
+        assert not output_path.exists()
 
     def test_action_export_selected_adds_description_field_when_missing(self) -> None:
         """Export should add 'description' field with null default when missing."""

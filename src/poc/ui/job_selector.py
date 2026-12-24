@@ -8,7 +8,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Container
 from textual.widgets import Footer, Header, Input, SelectionList, Static
 
-from src.poc.ui.exporter import export_jobs
+from src.poc.ui.exporter import select_and_export
 from src.poc.ui.loader import Job, load_jobs
 
 DEFAULT_OUTPUT_PATH = Path("data/work/selected.json")
@@ -238,27 +238,22 @@ class JobSelectorApp(App):
         """Export selected jobs to JSON file.
 
         Reads selection state from the SelectionList widget (source of truth).
-        Ensures 'description' field is present (defaults to null) for batch processing compatibility.
         """
         job_list = self.query_one("#job_list", SelectionList)
 
-        selected_job_ids = set(job_list.selected)
+        selected_job_ids = list(job_list.selected)
 
-        selected_jobs = [j for j in self.all_jobs if j["id"] in selected_job_ids]
-
-        if not selected_jobs:
+        if not selected_job_ids:
             self.notify("No jobs selected to export.", title="Export", timeout=3)
             return
 
-        # batch_processor requires a description field.
-        for job in selected_jobs:
-            if "description" not in job:
-                job["description"] = None
-
         try:
-            export_jobs(selected_jobs, self.output_path)
+            result = select_and_export(self.all_jobs, selected_job_ids, self.output_path)
+            if result.count == 0:
+                self.notify("No jobs selected to export.", title="Export", timeout=3)
+                return
             self.notify(
-                f"Exported {len(selected_jobs)} jobs to {self.output_path}",
+                f"Exported {result.count} jobs to {result.path}",
                 title="Export Complete",
                 timeout=5,
             )
