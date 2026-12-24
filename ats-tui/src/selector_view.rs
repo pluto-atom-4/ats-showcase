@@ -1,4 +1,9 @@
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::widgets::{Block, Clear, List, ListItem, ListState};
+use ratatui::Frame;
+
+use crate::selection::{format_row, SelectorState};
 
 /// Returns the 90% area centred in `area`; the rect never leaves `area`.
 #[allow(dead_code)]
@@ -12,9 +17,44 @@ pub fn centred_area(area: Rect) -> Rect {
     Rect::new(x, y, width, height)
 }
 
+#[allow(dead_code)]
+pub fn draw(frame: &mut Frame, state: &SelectorState) {
+    let area = centred_area(frame.area());
+    frame.render_widget(Clear, area);
+    let block = Block::bordered().title("Jobs");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let [list_area, confirm_area] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(inner);
+
+    let items: Vec<ListItem> = state
+        .rows()
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let mark = if state.is_selected(index) { "x" } else { " " };
+            ListItem::new(format!("[{mark}] {}", format_row(row)))
+        })
+        .collect();
+    let list = List::new(items).highlight_style(Style::new().add_modifier(Modifier::REVERSED));
+    let mut list_state = ListState::default().with_selected(Some(state.cursor()));
+    frame.render_stateful_widget(list, list_area, &mut list_state);
+
+    let count = (0..state.rows().len())
+        .filter(|&index| state.is_selected(index))
+        .count();
+    if count > 0 {
+        frame.render_widget(format!("Confirm {count} selected? [Y/N]"), confirm_area);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::selection::JobRow;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::Buffer;
+    use ratatui::Terminal;
 
     #[test]
     fn centred_area_is_centred_ninety_percent() {
@@ -39,5 +79,51 @@ mod tests {
         let inner = centred_area(max);
         assert!(inner.x >= max.x && inner.y >= max.y);
         let _ = centred_area(Rect::new(u16::MAX, u16::MAX, u16::MAX, u16::MAX));
+    }
+
+    fn row(id: &str) -> JobRow {
+        JobRow {
+            id: id.to_string(),
+            posted_date: Some("2026-01-02".to_string()),
+            title: format!("Title {id}"),
+            company: "Acme".to_string(),
+            location: "Remote".to_string(),
+            status: "new".to_string(),
+        }
+    }
+
+    fn line(buffer: &Buffer, y: u16) -> String {
+        (0..buffer.area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+
+    #[test]
+    fn draw_marks_selected_rows_and_shows_confirm_last() {
+        let mut state = SelectorState::new(vec![row("a"), row("b")]);
+        state.toggle_at_cursor();
+        state.move_cursor(1);
+        let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let area = centred_area(buffer.area);
+        let first = line(&buffer, area.y + 1);
+        let second = line(&buffer, area.y + 2);
+        let confirm = line(&buffer, area.y + area.height - 2);
+        assert!(first.contains("[x] 2026-01-02"), "{first}");
+        assert!(second.contains("[ ] 2026-01-02"), "{second}");
+        assert!(confirm.contains("Confirm 1 selected? [Y/N]"), "{confirm}");
+    }
+
+    #[test]
+    fn draw_without_selection_leaves_confirm_row_blank() {
+        let state = SelectorState::new(vec![row("a")]);
+        let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
+        terminal.draw(|frame| draw(frame, &state)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let area = centred_area(buffer.area);
+        assert!(!line(&buffer, area.y + area.height - 2).contains("[Y/N]"));
     }
 }
