@@ -936,16 +936,20 @@ impl App {
             self.response.push(non_command_reply(&line).to_owned());
         } else {
             self.record_submission(&line);
-            self.response.push(WAITING_HINT.to_owned());
-            self.busy = true;
-            self.in_flight = tool_name(&command);
-            self.crawl_all_in_flight = is_crawl_all(&command);
-            self.request_started = Some(Instant::now());
-            if matches!(command, Command::CrawlList { .. }) && !self.polling {
-                self.crawl_started = Some(Instant::now());
-            }
+            self.begin_call(&command);
         }
         self.pending = Some(command);
+    }
+
+    fn begin_call(&mut self, command: &Command) {
+        self.response.push(WAITING_HINT.to_owned());
+        self.busy = true;
+        self.in_flight = tool_name(command);
+        self.crawl_all_in_flight = is_crawl_all(command);
+        self.request_started = Some(Instant::now());
+        if matches!(command, Command::CrawlList { .. }) && !self.polling {
+            self.crawl_started = Some(Instant::now());
+        }
     }
 
     fn rebuild_candidates(&mut self) {
