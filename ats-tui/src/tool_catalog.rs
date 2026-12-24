@@ -317,6 +317,29 @@ mod tests {
     }
 
     #[test]
+    fn tool_catalog_jobs_tools_expose_their_params() {
+        let catalog = ToolCatalog::from_tools(&[
+            tool("list_jobs", json!({"type": "object", "properties": {}})),
+            tool(
+                "select_jobs",
+                json!({
+                    "type": "object",
+                    "properties": {"job_ids": {"type": "array"}},
+                    "required": ["job_ids"],
+                }),
+            ),
+        ]);
+        assert!(catalog.params("list_jobs").is_empty());
+        assert_eq!(
+            catalog.params("select_jobs"),
+            [ParamHint {
+                name: "job_ids".into(),
+                required: true,
+            }]
+        );
+    }
+
+    #[test]
     fn tool_catalog_default_is_empty() {
         assert!(ToolCatalog::default().params("query_jobs").is_empty());
         assert!(ToolCatalog::default().flags("query_jobs").is_empty());
