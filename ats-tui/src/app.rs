@@ -224,7 +224,6 @@ struct JobListing {
     warnings: Vec<String>,
 }
 
-/// Default `alt+j` for the job selector; not yet read from `[keys]`.
 fn jobs_chord() -> Chord {
     Chord {
         modifiers: KeyModifiers::ALT,
@@ -499,7 +498,6 @@ impl App {
         });
     }
 
-    /// Space toggles, Enter arms Y/N, Y or Enter submits, N or Esc disarms, Esc closes.
     fn handle_selector_key(&mut self, key: KeyEvent) {
         let Some(selector) = self.selector.as_mut() else {
             return;
@@ -1170,7 +1168,6 @@ fn finish_line(tool: &str, elapsed: Duration) -> String {
     format!("{tool} for {} · done {done}", format_elapsed(elapsed))
 }
 
-/// Reads `list_jobs` jobs and warnings from a bare or enveloped reply.
 fn parse_job_listing(text: &str) -> Option<JobListing> {
     let value: Value = serde_json::from_str(text).ok()?;
     let body = value.get("result").unwrap_or(&value);
