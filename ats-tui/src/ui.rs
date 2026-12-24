@@ -42,6 +42,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let selected = app.history_picker.as_ref().map(|picker| picker.selected);
         draw_floating(frame, window, selected, floating_area(frame.area()));
     }
+    if let Some(selector) = &app.selector {
+        crate::selector_view::draw(frame, &selector.state, selector.armed);
+    }
 }
 
 pub fn floating_area(area: Rect) -> Rect {
