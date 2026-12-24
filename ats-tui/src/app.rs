@@ -9,6 +9,7 @@ use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
 use crate::mcp_envelope::{envelope_lines, parse_job_result, Envelope, JobResult};
 use crate::response_log::ResponseLog;
+use crate::selection::{JobRow, SelectorState};
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use serde_json::Value;
 
@@ -16,6 +17,7 @@ const USAGE_HINT: &str = "usage: /stats | /jobs | /select <job_id>... | /query <
 const UNKNOWN_HINT: &str = "error: unknown command, use /stats | /jobs | /select <job_id>... | /query <keyword> [min_score] | /crawl_list | /crawl_details | /batch_processor | /crawl_list_status [job_id] | /crawl_list_cancel [job_id]";
 const WAITING_HINT: &str = "[waiting...]";
 const NO_HISTORY_HINT: &str = "No previous prompt in history.";
+const NO_JOBS_HINT: &str = "no jobs in data/work";
 const FLOATING_PAGE: i16 = 10;
 const COMMAND_WORDS: [&str; 9] = [
     "stats",
@@ -211,6 +213,25 @@ pub struct HistoryPicker {
     pub selected: usize,
 }
 
+/// Job selector overlay; `armed` is the Y/N confirm line, shown after Enter.
+pub struct JobSelector {
+    pub state: SelectorState,
+    pub armed: bool,
+}
+
+struct JobListing {
+    jobs: Vec<JobRow>,
+    warnings: Vec<String>,
+}
+
+/// Default `alt+j` for the job selector; not yet read from `[keys]`.
+fn jobs_chord() -> Chord {
+    Chord {
+        modifiers: KeyModifiers::ALT,
+        code: KeyCode::Char('j'),
+    }
+}
+
 fn picker_entries(history: &dyn HistoryStore, query: &str) -> Vec<String> {
     let needle = query.to_lowercase();
     history
@@ -236,6 +257,7 @@ pub struct App {
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
     pub history_picker: Option<HistoryPicker>,
+    pub(crate) selector: Option<JobSelector>,
     /// Index into the newest-first history while recalling; `None` when not recalling.
     pub(crate) recall: Option<usize>,
     pub(crate) recall_draft: String,
@@ -279,6 +301,7 @@ impl Default for App {
             suggestions: None,
             floating: None,
             history_picker: None,
+            selector: None,
             recall: None,
             recall_draft: String::new(),
             layout: LayoutSection::builtin(),
@@ -368,6 +391,10 @@ impl App {
             self.should_quit = true;
             return;
         }
+        if self.selector.is_some() {
+            self.handle_selector_key(key);
+            return;
+        }
         if self.floating.is_some() {
             if self.history_picker.is_some() {
                 self.handle_picker_key(key);
@@ -378,6 +405,10 @@ impl App {
         }
         if self.help_key.matches(&key) {
             self.open_floating("Help", &help_text(&self.help_key, &self.focus_keys));
+            return;
+        }
+        if jobs_chord().matches(&key) {
+            self.request_job_list();
             return;
         }
         // Consumed even when the pane is hidden, so a Shift+letter chord does not also type.
@@ -445,6 +476,60 @@ impl App {
         self.visible.retain(|visible| *visible != id);
         if PANES.get(self.focus.0).is_some_and(|pane| pane.id == id) {
             self.focus = PROMPT_FOCUS;
+        }
+    }
+
+    fn request_job_list(&mut self) {
+        let command = Command::ListJobs;
+        self.begin_call(&command);
+        self.pending = Some(command);
+    }
+
+    fn show_job_listing(&mut self, listing: JobListing) {
+        for warning in &listing.warnings {
+            self.response.push(format!("warning: {warning}"));
+        }
+        if listing.jobs.is_empty() {
+            self.response.push(NO_JOBS_HINT.to_owned());
+            return;
+        }
+        self.selector = Some(JobSelector {
+            state: SelectorState::new(listing.jobs),
+            armed: false,
+        });
+    }
+
+    /// Space toggles, Enter arms Y/N, Y or Enter submits, N or Esc disarms, Esc closes.
+    fn handle_selector_key(&mut self, key: KeyEvent) {
+        let Some(selector) = self.selector.as_mut() else {
+            return;
+        };
+        if selector.armed {
+            match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.submit_selection(),
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => selector.armed = false,
+                _ => {}
+            }
+            return;
+        }
+        match key.code {
+            KeyCode::Char(' ') => selector.state.toggle_at_cursor(),
+            KeyCode::Up => selector.state.move_cursor(-1),
+            KeyCode::Down => selector.state.move_cursor(1),
+            KeyCode::Enter => selector.armed = selector.state.request_confirm(),
+            KeyCode::Esc => self.selector = None,
+            _ => {}
+        }
+    }
+
+    fn submit_selection(&mut self) {
+        let Some(mut selector) = self.selector.take() else {
+            return;
+        };
+        if let Some(ids) = selector.state.confirm() {
+            let command = Command::SelectJobs { ids };
+            self.begin_call(&command);
+            self.pending = Some(command);
         }
     }
 
@@ -754,7 +839,13 @@ impl App {
                 false
             }
             (tool, Ok(text)) => {
-                self.response.extend(text.lines().map(str::to_owned));
+                match tool
+                    .filter(|tool| *tool == TOOL_LIST_JOBS)
+                    .and_then(|_| parse_job_listing(&text))
+                {
+                    Some(listing) => self.show_job_listing(listing),
+                    None => self.response.extend(text.lines().map(str::to_owned)),
+                }
                 log_outcome(tool, "ok");
                 false
             }
@@ -1074,6 +1165,36 @@ fn format_elapsed(elapsed: Duration) -> String {
 fn finish_line(tool: &str, elapsed: Duration) -> String {
     let done = chrono::Local::now().format("%I:%M:%S %p");
     format!("{tool} for {} · done {done}", format_elapsed(elapsed))
+}
+
+/// Reads `list_jobs` jobs and warnings from a bare or enveloped reply.
+fn parse_job_listing(text: &str) -> Option<JobListing> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    let body = value.get("result").unwrap_or(&value);
+    let jobs = body
+        .get("jobs")?
+        .as_array()?
+        .iter()
+        .filter_map(|job| {
+            let field = |name: &str| job.get(name).and_then(Value::as_str).map(str::to_owned);
+            Some(JobRow {
+                id: field("id")?,
+                posted_date: field("posted_date"),
+                title: field("title").unwrap_or_default(),
+                company: field("company").unwrap_or_default(),
+                location: field("location").unwrap_or_default(),
+                status: field("status").unwrap_or_default(),
+            })
+        })
+        .collect();
+    let warnings = body
+        .get("warnings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|w| w.as_str().map(str::to_owned))
+        .collect();
+    Some(JobListing { jobs, warnings })
 }
 
 fn job_from_envelope(text: &str) -> Option<JobResult> {
@@ -3771,5 +3892,125 @@ mod tests {
         app.handle_key(press(KeyCode::Down));
         assert_eq!(app.prompt, "");
         assert_eq!(app.focus, Focus(1));
+    }
+}
+
+#[cfg(test)]
+mod job_selector_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn listing_reply(jobs: &[&str], warnings: &[&str]) -> String {
+        let jobs: Vec<Value> = jobs
+            .iter()
+            .map(|id| json!({"id": id, "title": "T", "company": "C", "location": "L", "status": "new"}))
+            .collect();
+        json!({"jobs": jobs, "warnings": warnings}).to_string()
+    }
+
+    fn listing_app() -> App {
+        App {
+            in_flight: Some(TOOL_LIST_JOBS),
+            busy: true,
+            ..App::default()
+        }
+    }
+
+    fn open_with(ids: &[&str]) -> App {
+        let mut app = listing_app();
+        app.finish_call(Ok(listing_reply(ids, &[])));
+        app
+    }
+
+    #[test]
+    fn list_reply_opens_selector_with_rows() {
+        let app = open_with(&["a", "b"]);
+        let selector = app.selector.as_ref().expect("selector open");
+        assert_eq!(selector.state.rows().len(), 2);
+        assert!(!selector.armed);
+    }
+
+    #[test]
+    fn space_enter_then_y_submits_selected_ids() {
+        let mut app = open_with(&["a", "b"]);
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.selector.as_ref().is_some_and(|s| s.armed));
+        app.handle_key(key(KeyCode::Char('y')));
+        assert!(app.selector.is_none());
+        assert_eq!(
+            app.take_pending(),
+            Some(Command::SelectJobs {
+                ids: vec!["a".to_owned()]
+            })
+        );
+    }
+
+    #[test]
+    fn second_enter_submits_like_y() {
+        let mut app = open_with(&["a"]);
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Enter));
+        assert!(app.selector.is_none());
+        assert!(matches!(
+            app.take_pending(),
+            Some(Command::SelectJobs { .. })
+        ));
+    }
+
+    #[test]
+    fn n_and_esc_in_confirm_line_return_to_list_keeping_selection() {
+        for dismiss in [KeyCode::Char('n'), KeyCode::Esc] {
+            let mut app = open_with(&["a"]);
+            app.handle_key(key(KeyCode::Char(' ')));
+            app.handle_key(key(KeyCode::Enter));
+            app.handle_key(key(dismiss));
+            let selector = app.selector.as_ref().expect("still open");
+            assert!(!selector.armed);
+            assert!(selector.state.is_selected(0));
+            assert!(app.take_pending().is_none());
+        }
+    }
+
+    #[test]
+    fn enter_without_selection_does_not_arm() {
+        let mut app = open_with(&["a"]);
+        app.handle_key(key(KeyCode::Enter));
+        assert!(!app.selector.as_ref().is_some_and(|s| s.armed));
+    }
+
+    #[test]
+    fn esc_in_list_closes_without_submitting() {
+        let mut app = open_with(&["a"]);
+        app.handle_key(key(KeyCode::Char(' ')));
+        app.handle_key(key(KeyCode::Esc));
+        assert!(app.selector.is_none());
+        assert!(app.take_pending().is_none());
+    }
+
+    #[test]
+    fn empty_list_shows_message_and_warnings_without_selector() {
+        let mut app = listing_app();
+        app.finish_call(Ok(listing_reply(&[], &["data/work: Directory not found"])));
+        assert!(app.selector.is_none());
+        let lines: Vec<&str> = app.response.iter().map(String::as_str).collect();
+        assert!(
+            lines.contains(&"warning: data/work: Directory not found"),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&"no jobs in data/work"), "{lines:?}");
+    }
+
+    #[test]
+    fn alt_j_queues_list_jobs() {
+        let mut app = App::default();
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::ALT));
+        assert_eq!(app.take_pending(), Some(Command::ListJobs));
+        assert!(app.busy);
     }
 }
