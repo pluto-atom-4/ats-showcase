@@ -523,14 +523,17 @@ impl App {
     }
 
     fn submit_selection(&mut self) {
-        let Some(mut selector) = self.selector.take() else {
+        let Some(ids) = self
+            .selector
+            .as_mut()
+            .and_then(|selector| selector.state.confirm())
+        else {
             return;
         };
-        if let Some(ids) = selector.state.confirm() {
-            let command = Command::SelectJobs { ids };
-            self.begin_call(&command);
-            self.pending = Some(command);
-        }
+        self.selector = None;
+        let command = Command::SelectJobs { ids };
+        self.begin_call(&command);
+        self.pending = Some(command);
     }
 
     fn handle_floating_key(&mut self, code: KeyCode) {
@@ -4004,6 +4007,28 @@ mod job_selector_tests {
             "{lines:?}"
         );
         assert!(lines.contains(&"no jobs in data/work"), "{lines:?}");
+    }
+
+    #[test]
+    fn submit_with_nothing_confirmable_keeps_overlay_open() {
+        let mut app = App {
+            selector: Some(JobSelector {
+                state: SelectorState::new(vec![JobRow {
+                    id: "a".to_owned(),
+                    posted_date: None,
+                    title: String::new(),
+                    company: String::new(),
+                    location: String::new(),
+                    status: String::new(),
+                }]),
+                armed: true,
+            }),
+            ..App::default()
+        };
+        app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+        assert!(app.selector.as_ref().is_some_and(|s| s.armed));
+        assert!(app.take_pending().is_none());
+        assert!(!app.busy);
     }
 
     #[test]
