@@ -86,7 +86,7 @@ def test_query_jobs_empty_db_returns_empty(db_path: Path) -> None:
     assert server.query_jobs("python") == []
 
 
-def test_lists_all_seven_tools() -> None:
+def test_lists_all_nine_tools() -> None:
     tools = asyncio.run(server.mcp.list_tools())
 
     assert sorted(t.name for t in tools) == [
@@ -96,7 +96,9 @@ def test_lists_all_seven_tools() -> None:
         "crawl_list_cancel",
         "crawl_list_status",
         "get_stats",
+        "list_jobs",
         "query_jobs",
+        "select_jobs",
     ]
 
 
