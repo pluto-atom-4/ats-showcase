@@ -190,6 +190,7 @@ Ctrl+R history picker\n\
 {focus} focus prompt/response/sessions\n\
 {} this help\n\
 Alt+q quit\n\
+Alt+j job selector\n\
 Ctrl+C quit\n\
 Help window: Esc close, Up/Down/PageUp/PageDown scroll",
         help_key.label()
@@ -4004,6 +4005,17 @@ mod job_selector_tests {
             "{lines:?}"
         );
         assert!(lines.contains(&"no jobs in data/work"), "{lines:?}");
+    }
+
+    #[test]
+    fn help_lists_job_selector_chord() {
+        let mut app = App::default();
+        app.handle_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT));
+        let lines = &app.floating.as_ref().expect("help open").0.lines;
+        assert!(
+            lines.iter().any(|line| line == "Alt+j job selector"),
+            "{lines:?}"
+        );
     }
 
     #[test]
