@@ -7,6 +7,7 @@ mod mcp_calls;
 mod mcp_client;
 mod mcp_envelope;
 mod response_log;
+mod selection;
 mod tool_catalog;
 mod tool_request;
 mod ui;
