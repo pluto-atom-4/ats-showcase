@@ -407,7 +407,7 @@ impl App {
             self.open_floating("Help", &help_text(&self.help_key, &self.focus_keys));
             return;
         }
-        if jobs_chord().matches(&key) {
+        if jobs_chord().matches(&key) && !self.busy {
             self.request_job_list();
             return;
         }
@@ -4004,6 +4004,19 @@ mod job_selector_tests {
             "{lines:?}"
         );
         assert!(lines.contains(&"no jobs in data/work"), "{lines:?}");
+    }
+
+    #[test]
+    fn alt_j_while_busy_queues_nothing() {
+        let mut app = App {
+            busy: true,
+            in_flight: Some(TOOL_CRAWL_LIST),
+            ..App::default()
+        };
+        app.handle_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::ALT));
+        assert!(app.take_pending().is_none());
+        assert_eq!(app.in_flight, Some(TOOL_CRAWL_LIST));
+        assert!(app.busy);
     }
 
     #[test]
