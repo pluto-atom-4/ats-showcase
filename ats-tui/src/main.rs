@@ -1,6 +1,7 @@
 mod app;
 mod config;
 mod history;
+mod job_listing;
 mod keylog;
 mod matcher;
 mod mcp_calls;
