@@ -63,6 +63,14 @@ impl SelectorState {
         self.confirm_pending
     }
 
+    pub fn confirm_armed(&self) -> bool {
+        self.confirm_pending
+    }
+
+    pub fn disarm(&mut self) {
+        self.confirm_pending = false;
+    }
+
     /// Clears the armed confirm and the whole selection.
     // Reserved for cancel key binding; test-only today.
     #[allow(dead_code)]
@@ -159,6 +167,19 @@ mod tests {
         assert!(s.request_confirm());
         s.cancel();
         assert!(!s.is_selected(0));
+        assert_eq!(s.confirm(), None);
+    }
+
+    #[test]
+    fn request_confirm_arms_and_disarm_keeps_selection() {
+        let mut s = state(&["a"]);
+        s.toggle_at_cursor();
+        assert!(!s.confirm_armed());
+        assert!(s.request_confirm());
+        assert!(s.confirm_armed());
+        s.disarm();
+        assert!(!s.confirm_armed());
+        assert!(s.is_selected(0));
         assert_eq!(s.confirm(), None);
     }
 

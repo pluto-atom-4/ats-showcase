@@ -43,7 +43,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
         draw_floating(frame, window, selected, floating_area(frame.area()));
     }
     if let Some(selector) = &app.selector {
-        crate::selector_view::draw(frame, &selector.state, selector.armed);
+        crate::selector_view::draw(frame, selector, selector.confirm_armed());
     }
 }
 

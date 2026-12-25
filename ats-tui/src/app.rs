@@ -216,12 +216,6 @@ pub struct HistoryPicker {
     pub selected: usize,
 }
 
-/// Job selector overlay; `armed` is the Y/N confirm line, shown after Enter.
-pub struct JobSelector {
-    pub state: SelectorState,
-    pub armed: bool,
-}
-
 fn picker_entries(history: &dyn HistoryStore, query: &str) -> Vec<String> {
     let needle = query.to_lowercase();
     history
@@ -247,7 +241,7 @@ pub struct App {
     pub suggestions: Option<Suggestions>,
     pub floating: Option<(FloatingWindow, Focus)>,
     pub history_picker: Option<HistoryPicker>,
-    pub(crate) selector: Option<JobSelector>,
+    pub(crate) selector: Option<SelectorState>,
     /// Index into the newest-first history while recalling; `None` when not recalling.
     pub(crate) recall: Option<usize>,
     pub(crate) recall_draft: String,
@@ -489,40 +483,35 @@ impl App {
             self.response.push(NO_JOBS_HINT.to_owned());
             return;
         }
-        self.selector = Some(JobSelector {
-            state: SelectorState::new(listing.jobs),
-            armed: false,
-        });
+        self.selector = Some(SelectorState::new(listing.jobs));
     }
 
     fn handle_selector_key(&mut self, key: KeyEvent) {
-        let Some(selector) = self.selector.as_mut() else {
+        let Some(state) = self.selector.as_mut() else {
             return;
         };
-        if selector.armed {
+        if state.confirm_armed() {
             match key.code {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.submit_selection(),
-                KeyCode::Char('n' | 'N') | KeyCode::Esc => selector.armed = false,
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => state.disarm(),
                 _ => {}
             }
             return;
         }
         match key.code {
-            KeyCode::Char(' ') => selector.state.toggle_at_cursor(),
-            KeyCode::Up => selector.state.move_cursor(-1),
-            KeyCode::Down => selector.state.move_cursor(1),
-            KeyCode::Enter => selector.armed = selector.state.request_confirm(),
+            KeyCode::Char(' ') => state.toggle_at_cursor(),
+            KeyCode::Up => state.move_cursor(-1),
+            KeyCode::Down => state.move_cursor(1),
+            KeyCode::Enter => {
+                state.request_confirm();
+            }
             KeyCode::Esc => self.selector = None,
             _ => {}
         }
     }
 
     fn submit_selection(&mut self) {
-        let Some(ids) = self
-            .selector
-            .as_mut()
-            .and_then(|selector| selector.state.confirm())
-        else {
+        let Some(ids) = self.selector.as_mut().and_then(SelectorState::confirm) else {
             return;
         };
         self.selector = None;
@@ -3866,7 +3855,6 @@ mod tests {
 #[cfg(test)]
 mod job_selector_tests {
     use super::*;
-    use crate::selection::JobRow;
     use serde_json::json;
 
     fn key(code: KeyCode) -> KeyEvent {
@@ -3899,8 +3887,8 @@ mod job_selector_tests {
     fn list_reply_opens_selector_with_rows() {
         let app = open_with(&["a", "b"]);
         let selector = app.selector.as_ref().expect("selector open");
-        assert_eq!(selector.state.rows().len(), 2);
-        assert!(!selector.armed);
+        assert_eq!(selector.rows().len(), 2);
+        assert!(!selector.confirm_armed());
     }
 
     #[test]
@@ -3908,7 +3896,7 @@ mod job_selector_tests {
         let mut app = open_with(&["a", "b"]);
         app.handle_key(key(KeyCode::Char(' ')));
         app.handle_key(key(KeyCode::Enter));
-        assert!(app.selector.as_ref().is_some_and(|s| s.armed));
+        assert!(app.selector.as_ref().is_some_and(|s| s.confirm_armed()));
         app.handle_key(key(KeyCode::Char('y')));
         assert!(app.selector.is_none());
         assert_eq!(
@@ -3940,8 +3928,8 @@ mod job_selector_tests {
             app.handle_key(key(KeyCode::Enter));
             app.handle_key(key(dismiss));
             let selector = app.selector.as_ref().expect("still open");
-            assert!(!selector.armed);
-            assert!(selector.state.is_selected(0));
+            assert!(!selector.confirm_armed());
+            assert!(selector.is_selected(0));
             assert!(app.take_pending().is_none());
         }
     }
@@ -3950,7 +3938,7 @@ mod job_selector_tests {
     fn enter_without_selection_does_not_arm() {
         let mut app = open_with(&["a"]);
         app.handle_key(key(KeyCode::Enter));
-        assert!(!app.selector.as_ref().is_some_and(|s| s.armed));
+        assert!(!app.selector.as_ref().is_some_and(|s| s.confirm_armed()));
     }
 
     #[test]
@@ -3998,22 +3986,10 @@ mod job_selector_tests {
 
     #[test]
     fn submit_with_nothing_confirmable_keeps_overlay_open() {
-        let mut app = App {
-            selector: Some(JobSelector {
-                state: SelectorState::new(vec![JobRow {
-                    id: "a".to_owned(),
-                    posted_date: None,
-                    title: String::new(),
-                    company: String::new(),
-                    location: String::new(),
-                    status: String::new(),
-                }]),
-                armed: true,
-            }),
-            ..App::default()
-        };
-        app.handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
-        assert!(app.selector.as_ref().is_some_and(|s| s.armed));
+        let mut app = open_with(&["a"]);
+        app.handle_key(key(KeyCode::Enter));
+        app.handle_key(key(KeyCode::Char('y')));
+        assert!(app.selector.as_ref().is_some_and(|s| !s.confirm_armed()));
         assert!(app.take_pending().is_none());
         assert!(!app.busy);
     }
