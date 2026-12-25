@@ -104,16 +104,7 @@ uv run python -m src.cli stats --show-token-usage
 
 ### Testing & Quality
 
-```bash
-# Pre-commit checks + mypy
-bash .claude/scripts/run-local-ci.sh
-
-# All tests
-uv run pytest tests/ -v
-
-# With coverage
-uv run pytest tests/ -v --cov=src
-```
+Use the commands in CLAUDE.md under "Verification Commands" (`run-local-ci.sh`, `pytest`).
 
 ---
 
