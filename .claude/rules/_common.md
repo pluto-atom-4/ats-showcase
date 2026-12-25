@@ -1,3 +1,9 @@
+---
+paths:
+  - "src/**"
+  - "tests/**"
+  - "config/**"
+---
 # Shared Patterns & Templates
 
 Reusable error handling, verification commands, and patterns across all phases.

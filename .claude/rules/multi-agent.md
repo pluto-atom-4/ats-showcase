@@ -1,3 +1,10 @@
+---
+paths:
+  - ".claude/agents/**"
+  - ".claude/rules/multi-agent.md"
+  - "src/**"
+  - "tests/**"
+---
 # Multi-Agent Phase Coordination
 
 Agent roles during crawl, preprocess, assess, and export phases.
