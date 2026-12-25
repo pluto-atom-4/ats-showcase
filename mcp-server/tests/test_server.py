@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ats_mcp import server
+from ats_mcp import queries, server
 from ats_mcp import tools as mcp_tools
 from ats_mcp.tools import ALLOWED_BATCH, ALLOWED_CRAWL_LIST, ALLOWED_DETAILS, BATCH_MODULE, DETAILS_MODULE, LIST_MODULE
 from ats_mcp.wrapper import REPO_ROOT, _resolve_config_dir, resolve_work_dir
@@ -37,33 +37,33 @@ def _seed(db_path: Path, rows: list[tuple[str, str, float]]) -> None:
 @pytest.fixture
 def db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "test.db"
-    monkeypatch.setenv(server.DB_PATH_ENV, str(path))
+    monkeypatch.setenv(queries.DB_PATH_ENV, str(path))
     return path
 
 
 def test_db_path_defaults_when_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(server.DB_PATH_ENV, raising=False)
-    assert server._db_path() == "data/ats_playground.db"
+    monkeypatch.delenv(queries.DB_PATH_ENV, raising=False)
+    assert queries._db_path() == "data/ats_playground.db"
 
 
 def test_db_path_reads_env(db_path: Path) -> None:
-    assert server._db_path() == str(db_path)
+    assert queries._db_path() == str(db_path)
 
 
 def test_get_stats_empty_db(db_path: Path) -> None:
-    assert server.get_stats() == {"job_count": 0, "avg_score": 0}
+    assert queries.get_stats() == {"job_count": 0, "avg_score": 0}
 
 
 def test_get_stats_count_and_average(db_path: Path) -> None:
     _seed(db_path, [("j1", "Python Dev", 80.0), ("j2", "Java Dev", 60.0)])
 
-    assert server.get_stats() == {"job_count": 2, "avg_score": 70.0}
+    assert queries.get_stats() == {"job_count": 2, "avg_score": 70.0}
 
 
 def test_query_jobs_matches_keyword(db_path: Path) -> None:
     _seed(db_path, [("j1", "Senior Python Developer", 85.0), ("j2", "Java Engineer", 90.0)])
 
-    results = server.query_jobs("python")
+    results = queries.query_jobs("python")
 
     assert [r["job_id"] for r in results] == ["j1"]
 
@@ -71,7 +71,7 @@ def test_query_jobs_matches_keyword(db_path: Path) -> None:
 def test_query_jobs_min_score_filters(db_path: Path) -> None:
     _seed(db_path, [("j1", "Python Developer", 50.0), ("j2", "Python Engineer", 90.0)])
 
-    results = server.query_jobs("python", min_score=75)
+    results = queries.query_jobs("python", min_score=75)
 
     assert [r["job_id"] for r in results] == ["j2"]
 
@@ -79,11 +79,11 @@ def test_query_jobs_min_score_filters(db_path: Path) -> None:
 def test_query_jobs_no_match_returns_empty(db_path: Path) -> None:
     _seed(db_path, [("j1", "Python Developer", 80.0)])
 
-    assert server.query_jobs("haskell") == []
+    assert queries.query_jobs("haskell") == []
 
 
 def test_query_jobs_empty_db_returns_empty(db_path: Path) -> None:
-    assert server.query_jobs("python") == []
+    assert queries.query_jobs("python") == []
 
 
 def test_lists_all_nine_tools() -> None:
