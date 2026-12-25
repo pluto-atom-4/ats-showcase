@@ -5,11 +5,12 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Borders, Cell, Chord, KeysConfig, LayoutSection, Node};
 use crate::history::{HistoryStore, MemoryHistory};
+use crate::job_listing::{parse_job_listing, JobListing};
 use crate::keylog::{write_record, KeyLog, NoKeyLog};
 use crate::matcher::{build_matcher, Matcher, RankedMatch, DEFAULT_MATCHER};
 use crate::mcp_envelope::{envelope_lines, parse_job_result, Envelope, JobResult};
 use crate::response_log::ResponseLog;
-use crate::selection::{JobRow, SelectorState};
+use crate::selection::SelectorState;
 use crate::tool_catalog::{FlagHint, ParamHint, ToolCatalog};
 use serde_json::Value;
 
@@ -219,11 +220,6 @@ pub struct HistoryPicker {
 pub struct JobSelector {
     pub state: SelectorState,
     pub armed: bool,
-}
-
-struct JobListing {
-    jobs: Vec<JobRow>,
-    warnings: Vec<String>,
 }
 
 fn picker_entries(history: &dyn HistoryStore, query: &str) -> Vec<String> {
@@ -1167,35 +1163,6 @@ fn format_elapsed(elapsed: Duration) -> String {
 fn finish_line(tool: &str, elapsed: Duration) -> String {
     let done = chrono::Local::now().format("%I:%M:%S %p");
     format!("{tool} for {} · done {done}", format_elapsed(elapsed))
-}
-
-fn parse_job_listing(text: &str) -> Option<JobListing> {
-    let value: Value = serde_json::from_str(text).ok()?;
-    let body = value.get("result").unwrap_or(&value);
-    let jobs = body
-        .get("jobs")?
-        .as_array()?
-        .iter()
-        .filter_map(|job| {
-            let field = |name: &str| job.get(name).and_then(Value::as_str).map(str::to_owned);
-            Some(JobRow {
-                id: field("id")?,
-                posted_date: field("posted_date"),
-                title: field("title").unwrap_or_default(),
-                company: field("company").unwrap_or_default(),
-                location: field("location").unwrap_or_default(),
-                status: field("status").unwrap_or_default(),
-            })
-        })
-        .collect();
-    let warnings = body
-        .get("warnings")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|w| w.as_str().map(str::to_owned))
-        .collect();
-    Some(JobListing { jobs, warnings })
 }
 
 fn job_from_envelope(text: &str) -> Option<JobResult> {
@@ -3899,6 +3866,7 @@ mod tests {
 #[cfg(test)]
 mod job_selector_tests {
     use super::*;
+    use crate::selection::JobRow;
     use serde_json::json;
 
     fn key(code: KeyCode) -> KeyEvent {
