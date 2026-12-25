@@ -3,10 +3,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Clear, List, ListItem, ListState};
 use ratatui::Frame;
 
-use crate::selection::{format_row, SelectorState};
+use crate::selection::{JobRow, SelectorState};
 
 /// Returns the 90% area centred in `area`; the rect never leaves `area`.
-#[allow(dead_code)]
 pub fn centred_area(area: Rect) -> Rect {
     let width = area.width.saturating_mul(90) / 100;
     let height = area.height.saturating_mul(90) / 100;
@@ -17,7 +16,6 @@ pub fn centred_area(area: Rect) -> Rect {
     Rect::new(x, y, width, height)
 }
 
-#[allow(dead_code)]
 pub fn draw(frame: &mut Frame, state: &SelectorState, confirm_armed: bool) {
     let area = centred_area(frame.area());
     frame.render_widget(Clear, area);
@@ -48,10 +46,29 @@ pub fn draw(frame: &mut Frame, state: &SelectorState, confirm_armed: bool) {
     }
 }
 
+fn format_row(row: &JobRow) -> String {
+    let date = match row.posted_date.as_deref() {
+        Some(d) if !d.is_empty() => d,
+        _ => "-",
+    };
+    format!(
+        "{} | {} | {} | {} | {}",
+        fit(date, 15),
+        fit(&row.title, 70),
+        fit(&row.company, 20),
+        fit(&row.location, 20),
+        fit(&row.status, 15),
+    )
+}
+
+fn fit(text: &str, width: usize) -> String {
+    let truncated: String = text.chars().take(width).collect();
+    format!("{truncated:<width$}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::selection::JobRow;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
     use ratatui::Terminal;
@@ -136,5 +153,36 @@ mod tests {
         let buffer = terminal.backend().buffer().clone();
         let area = centred_area(buffer.area);
         assert!(!line(&buffer, area.y + area.height - 2).contains("[Y/N]"));
+    }
+
+    #[test]
+    fn format_row_pads_fields_pipe_separated() {
+        let r = row("a");
+        let expected = format!(
+            "{:<15} | {:<70} | {:<20} | {:<20} | {:<15}",
+            "2026-01-02", "Title a", "Acme", "Remote", "new"
+        );
+        assert_eq!(format_row(&r), expected);
+        assert_eq!(format_row(&r).chars().count(), 152);
+    }
+
+    #[test]
+    fn format_row_truncates_by_chars_not_bytes() {
+        let mut r = row("a");
+        r.title = "é".repeat(75);
+        r.company = "x".repeat(25);
+        let line = format_row(&r);
+        let fields: Vec<&str> = line.split(" | ").collect();
+        assert_eq!(fields[1], "é".repeat(70));
+        assert_eq!(fields[2], "x".repeat(20));
+    }
+
+    #[test]
+    fn format_row_missing_or_empty_date_is_dash() {
+        let mut r = row("a");
+        r.posted_date = None;
+        assert!(format_row(&r).starts_with(&format!("{:<15} | ", "-")));
+        r.posted_date = Some(String::new());
+        assert!(format_row(&r).starts_with(&format!("{:<15} | ", "-")));
     }
 }

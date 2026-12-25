@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobRow {
     pub id: String,
@@ -11,7 +10,6 @@ pub struct JobRow {
     pub status: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SelectorState {
     rows: Vec<JobRow>,
@@ -20,7 +18,6 @@ pub struct SelectorState {
     confirm_pending: bool,
 }
 
-#[allow(dead_code)]
 impl SelectorState {
     pub fn new(rows: Vec<JobRow>) -> Self {
         Self {
@@ -67,6 +64,8 @@ impl SelectorState {
     }
 
     /// Clears the armed confirm and the whole selection.
+    // Reserved for cancel key binding; test-only today.
+    #[allow(dead_code)]
     pub fn cancel(&mut self) {
         self.confirm_pending = false;
         self.selected.clear();
@@ -85,28 +84,6 @@ impl SelectorState {
                 .collect(),
         )
     }
-}
-
-#[allow(dead_code)]
-pub fn format_row(row: &JobRow) -> String {
-    let date = match row.posted_date.as_deref() {
-        Some(d) if !d.is_empty() => d,
-        _ => "-",
-    };
-    format!(
-        "{} | {} | {} | {} | {}",
-        fit(date, 15),
-        fit(&row.title, 70),
-        fit(&row.company, 20),
-        fit(&row.location, 20),
-        fit(&row.status, 15),
-    )
-}
-
-#[allow(dead_code)]
-fn fit(text: &str, width: usize) -> String {
-    let truncated: String = text.chars().take(width).collect();
-    format!("{truncated:<width$}")
 }
 
 #[cfg(test)]
@@ -196,36 +173,5 @@ mod tests {
         assert_eq!(s.confirm(), None);
         s.cancel();
         assert!(s.rows().is_empty());
-    }
-
-    #[test]
-    fn format_row_pads_fields_pipe_separated() {
-        let r = row("a");
-        let expected = format!(
-            "{:<15} | {:<70} | {:<20} | {:<20} | {:<15}",
-            "2026-01-02", "Title a", "Acme", "Remote", "new"
-        );
-        assert_eq!(format_row(&r), expected);
-        assert_eq!(format_row(&r).chars().count(), 152);
-    }
-
-    #[test]
-    fn format_row_truncates_by_chars_not_bytes() {
-        let mut r = row("a");
-        r.title = "é".repeat(75);
-        r.company = "x".repeat(25);
-        let line = format_row(&r);
-        let fields: Vec<&str> = line.split(" | ").collect();
-        assert_eq!(fields[1], "é".repeat(70));
-        assert_eq!(fields[2], "x".repeat(20));
-    }
-
-    #[test]
-    fn format_row_missing_or_empty_date_is_dash() {
-        let mut r = row("a");
-        r.posted_date = None;
-        assert!(format_row(&r).starts_with(&format!("{:<15} | ", "-")));
-        r.posted_date = Some(String::new());
-        assert!(format_row(&r).starts_with(&format!("{:<15} | ", "-")));
     }
 }
