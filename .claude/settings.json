@@ -1,11 +1,10 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "respectGitignore": true,
-  "enabledMcpjsonServers": [
-    "github",
-    "code-review-graph",
-    "graphify"
-  ],
+  "env": {
+    "CLAUDE_CODE_EFFORT_LEVEL": "adaptive",
+    "MAX_THINKING_TOKENS": "16000"
+  },
   "attribution": {
     "commit": "Co-Authored-By: Claude <claude@anthropic.com>"
   },
@@ -54,6 +53,11 @@
       "Bash(npm *)"
     ]
   },
+  "enabledMcpjsonServers": [
+    "github",
+    "code-review-graph",
+    "graphify"
+  ],
   "hooks": {
     "PreToolUse": [
       {
@@ -153,7 +157,7 @@
     ]
   },
   "enabledPlugins": {
-    "example-skills@anthropic-agent-skills": true,
+    "example-skills@anthropic-agent-skills": false,
     "pyright-lsp@claude-plugins-official": true
   },
   "sandbox": {
@@ -174,10 +178,6 @@
   "autoCompactWindow": 150000,
   "autoCompactEnabled": true,
   "fileCheckpointingEnabled": true,
-  "env": {
-    "CLAUDE_CODE_EFFORT_LEVEL": "adaptive",
-    "MAX_THINKING_TOKENS": "16000"
-  },
   "cache": {
     "enabled": true,
     "tier": "standard",
