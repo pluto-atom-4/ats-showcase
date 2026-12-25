@@ -50,6 +50,29 @@ def test_select_jobs_unknown_id_warns_no_write(work_root: Path) -> None:
     assert not (work_root / "selected.json").exists()
 
 
+def test_public_wrappers_forward_default_work_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[object, ...]] = []
+
+    def fake_list(root: Path) -> dict[str, object]:
+        calls.append(("list", root))
+        return {}
+
+    def fake_select(root: Path, job_ids: list[str]) -> dict[str, object]:
+        calls.append(("select", root, job_ids))
+        return {}
+
+    monkeypatch.setattr(job_tools, "_list_jobs", fake_list)
+    monkeypatch.setattr(job_tools, "_select_jobs", fake_select)
+
+    job_tools.list_jobs()
+    job_tools.select_jobs(["j1"])
+
+    assert calls == [
+        ("list", job_tools.DEFAULT_WORK_ROOT),
+        ("select", job_tools.DEFAULT_WORK_ROOT, ["j1"]),
+    ]
+
+
 def test_public_signatures_expose_no_work_root() -> None:
     assert list(inspect.signature(job_tools.list_jobs).parameters) == []
     assert list(inspect.signature(job_tools.select_jobs).parameters) == ["job_ids"]
