@@ -1,3 +1,9 @@
+---
+paths:
+  - ".claude/agents/**"
+  - ".claude/skills/**"
+  - ".claude/rules/cavecrew-shared.md"
+---
 # Cavecrew Shared Rules
 
 Shared guidance for the `caveman:cavecrew-builder` and `caveman:cavecrew-reviewer`
