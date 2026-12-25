@@ -1,3 +1,4 @@
+import inspect
 import json
 from pathlib import Path
 
@@ -11,24 +12,20 @@ def _job(job_id: str) -> dict[str, str]:
 
 
 @pytest.fixture
-def work_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(job_tools, "DEFAULT_WORK_ROOT", tmp_path)
+def work_root(tmp_path: Path) -> Path:
     (tmp_path / "acme_jobs.json").write_text(json.dumps([_job("j1"), _job("j2")]), encoding="utf-8")
     return tmp_path
 
 
 def test_list_jobs_returns_jobs_and_warnings(work_root: Path) -> None:
-    result = job_tools.list_jobs()
+    result = job_tools._list_jobs(work_root)
 
     assert [j["id"] for j in result["jobs"]] == ["j1", "j2"]
     assert result["warnings"] == []
 
 
-def test_list_jobs_missing_dir_warns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    missing = tmp_path / "absent"
-    monkeypatch.setattr(job_tools, "DEFAULT_WORK_ROOT", missing)
-
-    result = job_tools.list_jobs()
+def test_list_jobs_missing_dir_warns(tmp_path: Path) -> None:
+    result = job_tools._list_jobs(tmp_path / "absent")
 
     assert result["jobs"] == []
     assert len(result["warnings"]) == 1
@@ -36,7 +33,7 @@ def test_list_jobs_missing_dir_warns(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_select_jobs_writes_selected_json(work_root: Path) -> None:
-    result = job_tools.select_jobs(["j2"])
+    result = job_tools._select_jobs(work_root, ["j2"])
 
     assert result["selected"] == 1
     assert result["path"] == str(work_root / "selected.json")
@@ -46,11 +43,16 @@ def test_select_jobs_writes_selected_json(work_root: Path) -> None:
 
 
 def test_select_jobs_unknown_id_warns_no_write(work_root: Path) -> None:
-    result = job_tools.select_jobs(["nope"])
+    result = job_tools._select_jobs(work_root, ["nope"])
 
     assert result["selected"] == 0
     assert result["warnings"]
     assert not (work_root / "selected.json").exists()
+
+
+def test_public_signatures_expose_no_work_root() -> None:
+    assert list(inspect.signature(job_tools.list_jobs).parameters) == []
+    assert list(inspect.signature(job_tools.select_jobs).parameters) == ["job_ids"]
 
 
 def test_tools_registered() -> None:
