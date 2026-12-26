@@ -1,5 +1,5 @@
 use crossterm::event::{MouseButton, MouseEventKind};
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -34,6 +34,10 @@ impl Selection {
         }
     }
 
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
+    }
+
     /// Returns the selected span as (col, row) pairs ordered by (row, col).
     pub fn range(&self) -> Option<((u16, u16), (u16, u16))> {
         let a = self.anchor?;
@@ -54,21 +58,59 @@ pub fn paint(buf: &mut Buffer, sel: &Selection) {
     };
     let area = buf.area;
     let style = Style::default().add_modifier(Modifier::REVERSED);
-    let (start_col, start_row) = start;
-    let (end_col, end_row) = end;
+    let (start_row, end_row) = (start.1, end.1);
     let first_row = start_row.max(area.y);
     let last_row = end_row.min(area.bottom().saturating_sub(1));
     for y in first_row..=last_row {
-        let (lo, hi) = if start_row == end_row {
-            (start_col.min(end_col), start_col.max(end_col))
-        } else if y == start_row {
-            (start_col, u16::MAX)
-        } else if y == end_row {
-            (0, end_col)
-        } else {
-            (0, u16::MAX)
-        };
+        let (lo, hi) = row_span(y, start, end);
         paint_row(buf, area, y, lo, hi, style);
+    }
+}
+
+/// Returns the on-screen text under the selection, one line per row, or `None` without a range.
+pub fn selected_text(buf: &Buffer, sel: &Selection) -> Option<String> {
+    let (start, end) = sel.range()?;
+    let area = buf.area;
+    let first_row = start.1.max(area.y);
+    let last_row = end.1.min(area.bottom().saturating_sub(1));
+    let mut lines = Vec::new();
+    for y in first_row..=last_row {
+        let (lo, hi) = row_span(y, start, end);
+        lines.push(row_text(buf, area, y, lo, hi));
+    }
+    Some(lines.join("\n"))
+}
+
+fn row_text(buf: &Buffer, area: Rect, y: u16, lo: u16, hi: u16) -> String {
+    let first = lo.max(area.x);
+    let last = hi.min(area.right().saturating_sub(1));
+    if first > last {
+        return String::new();
+    }
+    let mut text = String::new();
+    let mut x = first;
+    while x <= last {
+        let Some(cell) = buf.cell((x, y)) else {
+            break;
+        };
+        text.push_str(cell.symbol());
+        x = x.saturating_add(cell.cell_width().max(1));
+    }
+    text.trim_end_matches(' ').to_string()
+}
+
+/// Column span (inclusive) covered on row `y`, given the normalised selection ends.
+fn row_span(y: u16, start: (u16, u16), end: (u16, u16)) -> (u16, u16) {
+    let (start_col, start_row) = start;
+    let (end_col, end_row) = end;
+    if start_row == end_row {
+        (start_col.min(end_col), start_col.max(end_col))
+    } else if y == start_row {
+        (start_col, u16::MAX)
+    } else if y == end_row {
+        (0, end_col)
+    } else {
+        (0, u16::MAX)
     }
 }
 
@@ -221,5 +263,66 @@ mod tests {
         up(&mut s, 9, 5);
         paint(&mut buf, &s);
         assert_eq!(reversed_cells(&buf), vec![(1, 1), (2, 1)]);
+    }
+
+    fn buffer_with(lines: &[&str]) -> Buffer {
+        Buffer::with_lines(lines.iter().copied())
+    }
+
+    fn select(anchor: (u16, u16), head: (u16, u16)) -> Selection {
+        let mut s = Selection::default();
+        down(&mut s, anchor.0, anchor.1);
+        drag(&mut s, head.0, head.1);
+        up(&mut s, head.0, head.1);
+        s
+    }
+
+    #[test]
+    fn selected_text_none_without_range() {
+        let buf = buffer_with(&["hello"]);
+        assert_eq!(selected_text(&buf, &Selection::default()), None);
+    }
+
+    #[test]
+    fn selected_text_single_row() {
+        let buf = buffer_with(&["hello world"]);
+        let s = select((6, 0), (10, 0));
+        assert_eq!(selected_text(&buf, &s), Some("world".to_string()));
+    }
+
+    #[test]
+    fn selected_text_multi_row() {
+        let buf = buffer_with(&["alpha", "beta", "gamma"]);
+        let s = select((2, 0), (1, 2));
+        assert_eq!(selected_text(&buf, &s), Some("pha\nbeta\nga".to_string()));
+    }
+
+    #[test]
+    fn selected_text_reversed_drag_matches_forward() {
+        let buf = buffer_with(&["alpha", "beta", "gamma"]);
+        let forward = selected_text(&buf, &select((2, 0), (1, 2)));
+        let reversed = selected_text(&buf, &select((1, 2), (2, 0)));
+        assert_eq!(forward, reversed);
+    }
+
+    #[test]
+    fn selected_text_clamps_to_buffer() {
+        let buf = buffer_with(&["abc", "def"]);
+        let s = select((1, 1), (9, 5));
+        assert_eq!(selected_text(&buf, &s), Some("ef".to_string()));
+    }
+
+    #[test]
+    fn selected_text_wide_chars_have_no_padding() {
+        let buf = buffer_with(&["日本語x"]);
+        let s = select((0, 0), (6, 0));
+        assert_eq!(selected_text(&buf, &s), Some("日本語x".to_string()));
+    }
+
+    #[test]
+    fn selected_text_trims_trailing_spaces() {
+        let buf = buffer_with(&["ab   ", "cd   "]);
+        let s = select((0, 0), (4, 1));
+        assert_eq!(selected_text(&buf, &s), Some("ab\ncd".to_string()));
     }
 }

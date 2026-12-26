@@ -26,7 +26,10 @@ use std::time::{Duration, Instant};
 use app::App;
 #[cfg(test)]
 use app::Command;
-use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
+use crossterm::clipboard::CopyToClipboard;
+use crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, MouseButton, MouseEventKind,
+};
 use crossterm::execute;
 use history::build_history;
 use log::LevelFilter;
@@ -269,15 +272,19 @@ fn run(
     quit: &AtomicBool,
 ) -> io::Result<()> {
     let mut sel = mouse_select::Selection::default();
+    let mut snapshot: Option<ratatui::buffer::Buffer> = None;
     while !app.should_quit && !quit.load(Ordering::SeqCst) {
         calls.drain(app);
         if let Some(command) = app.due_poll(Instant::now()) {
             dispatch_poll(calls, runtime, client, app, command);
         }
-        terminal.draw(|frame| {
+        let completed = terminal.draw(|frame| {
             ui::draw(frame, app);
             mouse_select::paint(frame.buffer_mut(), &sel);
         })?;
+        if sel.is_dragging() {
+            snapshot = Some(completed.buffer.clone());
+        }
         if event::poll(TICK)? {
             match event::read()? {
                 Event::Key(key) => {
@@ -287,7 +294,11 @@ fn run(
                     }
                 }
                 Event::Mouse(m) => {
+                    let released = matches!(m.kind, MouseEventKind::Up(MouseButton::Left));
                     sel.handle(m.kind, m.column, m.row);
+                    if released {
+                        copy_selection(&sel, snapshot.take().as_ref());
+                    }
                     let size = terminal.size()?;
                     let rect = ui::pane_areas(
                         Rect::new(0, 0, size.width, size.height),
@@ -305,6 +316,18 @@ fn run(
         }
     }
     Ok(())
+}
+
+fn copy_selection(sel: &mouse_select::Selection, snapshot: Option<&ratatui::buffer::Buffer>) {
+    let Some(buf) = snapshot else {
+        return;
+    };
+    let Some(text) = mouse_select::selected_text(buf, sel).filter(|t| !t.is_empty()) else {
+        return;
+    };
+    if let Err(err) = execute!(io::stdout(), CopyToClipboard::to_clipboard_from(text)) {
+        log::warn!("osc52 copy failed: {err}");
+    }
 }
 
 #[cfg(test)]
