@@ -7,6 +7,7 @@ mod matcher;
 mod mcp_calls;
 mod mcp_client;
 mod mcp_envelope;
+mod mouse_select;
 mod response_log;
 mod selection;
 mod selector_view;
@@ -267,12 +268,16 @@ fn run(
     app: &mut App,
     quit: &AtomicBool,
 ) -> io::Result<()> {
+    let mut sel = mouse_select::Selection::default();
     while !app.should_quit && !quit.load(Ordering::SeqCst) {
         calls.drain(app);
         if let Some(command) = app.due_poll(Instant::now()) {
             dispatch_poll(calls, runtime, client, app, command);
         }
-        terminal.draw(|frame| ui::draw(frame, app))?;
+        terminal.draw(|frame| {
+            ui::draw(frame, app);
+            mouse_select::paint(frame.buffer_mut(), &sel);
+        })?;
         if event::poll(TICK)? {
             match event::read()? {
                 Event::Key(key) => {
@@ -282,6 +287,7 @@ fn run(
                     }
                 }
                 Event::Mouse(m) => {
+                    sel.handle(m.kind, m.column, m.row);
                     let size = terminal.size()?;
                     let rect = ui::pane_areas(
                         Rect::new(0, 0, size.width, size.height),
