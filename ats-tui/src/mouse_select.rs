@@ -11,19 +11,16 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// Applies a mouse event; returns true when the event was consumed as selection input.
-    pub fn handle(&mut self, kind: MouseEventKind, col: u16, row: u16) -> bool {
+    pub fn handle(&mut self, kind: MouseEventKind, col: u16, row: u16) {
         let pos = (col, row);
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.anchor = Some(pos);
                 self.head = Some(pos);
                 self.dragging = true;
-                true
             }
             MouseEventKind::Drag(MouseButton::Left) if self.dragging => {
                 self.head = Some(pos);
-                true
             }
             MouseEventKind::Up(MouseButton::Left) => {
                 self.head = Some(pos);
@@ -32,9 +29,8 @@ impl Selection {
                     self.head = None;
                 }
                 self.dragging = false;
-                true
             }
-            _ => false,
+            _ => {}
         }
     }
 
@@ -93,22 +89,22 @@ fn paint_row(buf: &mut Buffer, area: Rect, y: u16, lo: u16, hi: u16, style: Styl
 mod tests {
     use super::*;
 
-    fn down(s: &mut Selection, c: u16, r: u16) -> bool {
-        s.handle(MouseEventKind::Down(MouseButton::Left), c, r)
+    fn down(s: &mut Selection, c: u16, r: u16) {
+        s.handle(MouseEventKind::Down(MouseButton::Left), c, r);
     }
-    fn drag(s: &mut Selection, c: u16, r: u16) -> bool {
-        s.handle(MouseEventKind::Drag(MouseButton::Left), c, r)
+    fn drag(s: &mut Selection, c: u16, r: u16) {
+        s.handle(MouseEventKind::Drag(MouseButton::Left), c, r);
     }
-    fn up(s: &mut Selection, c: u16, r: u16) -> bool {
-        s.handle(MouseEventKind::Up(MouseButton::Left), c, r)
+    fn up(s: &mut Selection, c: u16, r: u16) {
+        s.handle(MouseEventKind::Up(MouseButton::Left), c, r);
     }
 
     #[test]
     fn down_drag_up_gives_range() {
         let mut s = Selection::default();
-        assert!(down(&mut s, 2, 1));
-        assert!(drag(&mut s, 5, 3));
-        assert!(up(&mut s, 5, 3));
+        down(&mut s, 2, 1);
+        drag(&mut s, 5, 3);
+        up(&mut s, 5, 3);
         assert_eq!(s.range(), Some(((2, 1), (5, 3))));
     }
 
@@ -136,10 +132,10 @@ mod tests {
         down(&mut s, 1, 1);
         drag(&mut s, 4, 1);
         let before = (s.anchor, s.head, s.dragging);
-        assert!(!s.handle(MouseEventKind::Down(MouseButton::Right), 9, 9));
-        assert!(!s.handle(MouseEventKind::Up(MouseButton::Right), 9, 9));
-        assert!(!s.handle(MouseEventKind::ScrollUp, 9, 9));
-        assert!(!s.handle(MouseEventKind::ScrollDown, 9, 9));
+        s.handle(MouseEventKind::Down(MouseButton::Right), 9, 9);
+        s.handle(MouseEventKind::Up(MouseButton::Right), 9, 9);
+        s.handle(MouseEventKind::ScrollUp, 9, 9);
+        s.handle(MouseEventKind::ScrollDown, 9, 9);
         assert_eq!((s.anchor, s.head, s.dragging), before);
     }
 
@@ -159,7 +155,7 @@ mod tests {
     #[test]
     fn drag_without_down_is_ignored() {
         let mut s = Selection::default();
-        assert!(!drag(&mut s, 4, 4));
+        drag(&mut s, 4, 4);
         assert_eq!(s.range(), None);
     }
 
