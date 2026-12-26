@@ -1,5 +1,5 @@
 use crossterm::event::{MouseButton, MouseEventKind};
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, CellWidth};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
@@ -58,20 +58,11 @@ pub fn paint(buf: &mut Buffer, sel: &Selection) {
     };
     let area = buf.area;
     let style = Style::default().add_modifier(Modifier::REVERSED);
-    let (start_col, start_row) = start;
-    let (end_col, end_row) = end;
+    let (start_row, end_row) = (start.1, end.1);
     let first_row = start_row.max(area.y);
     let last_row = end_row.min(area.bottom().saturating_sub(1));
     for y in first_row..=last_row {
-        let (lo, hi) = if start_row == end_row {
-            (start_col.min(end_col), start_col.max(end_col))
-        } else if y == start_row {
-            (start_col, u16::MAX)
-        } else if y == end_row {
-            (0, end_col)
-        } else {
-            (0, u16::MAX)
-        };
+        let (lo, hi) = row_span(y, start, end);
         paint_row(buf, area, y, lo, hi, style);
     }
 }
@@ -80,21 +71,11 @@ pub fn paint(buf: &mut Buffer, sel: &Selection) {
 pub fn selected_text(buf: &Buffer, sel: &Selection) -> Option<String> {
     let (start, end) = sel.range()?;
     let area = buf.area;
-    let (start_col, start_row) = start;
-    let (end_col, end_row) = end;
-    let first_row = start_row.max(area.y);
-    let last_row = end_row.min(area.bottom().saturating_sub(1));
+    let first_row = start.1.max(area.y);
+    let last_row = end.1.min(area.bottom().saturating_sub(1));
     let mut lines = Vec::new();
     for y in first_row..=last_row {
-        let (lo, hi) = if start_row == end_row {
-            (start_col.min(end_col), start_col.max(end_col))
-        } else if y == start_row {
-            (start_col, u16::MAX)
-        } else if y == end_row {
-            (0, end_col)
-        } else {
-            (0, u16::MAX)
-        };
+        let (lo, hi) = row_span(y, start, end);
         lines.push(row_text(buf, area, y, lo, hi));
     }
     Some(lines.join("\n"))
@@ -107,12 +88,30 @@ fn row_text(buf: &Buffer, area: Rect, y: u16, lo: u16, hi: u16) -> String {
         return String::new();
     }
     let mut text = String::new();
-    for x in first..=last {
-        if let Some(cell) = buf.cell((x, y)) {
-            text.push_str(cell.symbol());
-        }
+    let mut x = first;
+    while x <= last {
+        let Some(cell) = buf.cell((x, y)) else {
+            break;
+        };
+        text.push_str(cell.symbol());
+        x = x.saturating_add(cell.cell_width().max(1));
     }
     text.trim_end_matches(' ').to_string()
+}
+
+/// Column span (inclusive) covered on row `y`, given the normalised selection ends.
+fn row_span(y: u16, start: (u16, u16), end: (u16, u16)) -> (u16, u16) {
+    let (start_col, start_row) = start;
+    let (end_col, end_row) = end;
+    if start_row == end_row {
+        (start_col.min(end_col), start_col.max(end_col))
+    } else if y == start_row {
+        (start_col, u16::MAX)
+    } else if y == end_row {
+        (0, end_col)
+    } else {
+        (0, u16::MAX)
+    }
 }
 
 fn paint_row(buf: &mut Buffer, area: Rect, y: u16, lo: u16, hi: u16, style: Style) {
@@ -311,6 +310,13 @@ mod tests {
         let buf = buffer_with(&["abc", "def"]);
         let s = select((1, 1), (9, 5));
         assert_eq!(selected_text(&buf, &s), Some("ef".to_string()));
+    }
+
+    #[test]
+    fn selected_text_wide_chars_have_no_padding() {
+        let buf = buffer_with(&["日本語x"]);
+        let s = select((0, 0), (6, 0));
+        assert_eq!(selected_text(&buf, &s), Some("日本語x".to_string()));
     }
 
     #[test]
