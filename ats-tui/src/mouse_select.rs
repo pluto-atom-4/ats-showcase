@@ -19,6 +19,12 @@ impl Selection {
                 self.head = Some(pos);
                 self.dragging = true;
             }
+            MouseEventKind::Down(MouseButton::Right) => {
+                self.anchor = None;
+                self.head = None;
+                self.dragging = false;
+            }
+            MouseEventKind::Up(MouseButton::Right) => {}
             MouseEventKind::Drag(MouseButton::Left) if self.dragging => {
                 self.head = Some(pos);
             }
@@ -169,13 +175,29 @@ mod tests {
     }
 
     #[test]
-    fn right_button_and_wheel_are_ignored() {
+    fn right_click_clears_selection_and_dragging() {
+        let mut s = Selection::default();
+        down(&mut s, 1, 1);
+        drag(&mut s, 4, 1);
+        s.handle(MouseEventKind::Down(MouseButton::Right), 9, 9);
+        assert_eq!(s.range(), None);
+        assert!(!s.dragging);
+    }
+
+    #[test]
+    fn right_release_does_not_set_selection() {
+        let mut s = Selection::default();
+        s.handle(MouseEventKind::Up(MouseButton::Right), 9, 9);
+        assert_eq!(s.range(), None);
+        assert!(!s.dragging);
+    }
+
+    #[test]
+    fn wheel_is_ignored() {
         let mut s = Selection::default();
         down(&mut s, 1, 1);
         drag(&mut s, 4, 1);
         let before = (s.anchor, s.head, s.dragging);
-        s.handle(MouseEventKind::Down(MouseButton::Right), 9, 9);
-        s.handle(MouseEventKind::Up(MouseButton::Right), 9, 9);
         s.handle(MouseEventKind::ScrollUp, 9, 9);
         s.handle(MouseEventKind::ScrollDown, 9, 9);
         assert_eq!((s.anchor, s.head, s.dragging), before);
