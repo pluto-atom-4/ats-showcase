@@ -166,9 +166,18 @@ fn split_cells(
     }
 }
 
+// One entry can hold several '\n'-separated rows; render and measure must share this split.
+fn displayed_lines(entry: &str) -> impl Iterator<Item = &str> {
+    entry.split('\n')
+}
+
 fn tail_offset(lines: &[String], width: u16, height: u16) -> u16 {
     let width = usize::from(width.max(1));
-    let rows: usize = lines.iter().map(|line| wrapped_rows(line, width)).sum();
+    let rows: usize = lines
+        .iter()
+        .flat_map(|entry| displayed_lines(entry))
+        .map(|line| wrapped_rows(line, width))
+        .sum();
     u16::try_from(rows.saturating_sub(usize::from(height))).unwrap_or(u16::MAX)
 }
 
@@ -201,7 +210,7 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
             let lines: Vec<Line<'a>> = app
                 .response
                 .iter()
-                .flat_map(|entry| entry.split('\n'))
+                .flat_map(|entry| displayed_lines(entry))
                 .map(response_line)
                 .collect();
             Paragraph::new(lines).wrap(Wrap { trim: false })
@@ -678,6 +687,36 @@ panes = [
         let lines = vec!["abcdefghij".to_string(), "x".to_string()];
         assert_eq!(tail_offset(&lines, 4, 2), 2);
         assert_eq!(tail_offset(&lines, 20, 5), 0);
+    }
+
+    #[test]
+    fn tail_offset_counts_newline_split_rows() {
+        let lines = vec!["a\nb\nc".to_string()];
+        assert_eq!(tail_offset(&lines, 20, 1), 2);
+    }
+
+    #[test]
+    fn response_pane_shows_last_line_of_multiline_entry() {
+        let layout = LayoutSection {
+            direction: Some(Direction::Vertical),
+            ..response_then_prompt_layout()
+        };
+        let app = App {
+            response: (1..=4)
+                .map(|i| format!("first {i}"))
+                .chain(std::iter::once(
+                    "mcp summary\nrow two\nrow three\nfinish line".to_string(),
+                ))
+                .collect::<Vec<String>>()
+                .into(),
+            ..App::default()
+        }
+        .with_layout(layout.clone());
+        let areas = pane_areas(Rect::new(0, 0, 120, 12), &layout, &["prompt", "response"]);
+        let response = areas["response"];
+        let buffer = render(&app, 120, 12);
+        let last_row = row_text(&buffer, response.bottom() - 2);
+        assert!(last_row.contains("finish line"), "{last_row}");
     }
 
     #[test]
