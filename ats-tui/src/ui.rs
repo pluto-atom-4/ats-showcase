@@ -681,6 +681,36 @@ panes = [
     }
 
     #[test]
+    fn tail_offset_counts_newline_split_rows() {
+        let lines = vec!["a\nb\nc".to_string()];
+        assert_eq!(tail_offset(&lines, 20, 1), 2);
+    }
+
+    #[test]
+    fn response_pane_shows_last_line_of_multiline_entry() {
+        let layout = LayoutSection {
+            direction: Some(Direction::Vertical),
+            ..response_then_prompt_layout()
+        };
+        let app = App {
+            response: (1..=4)
+                .map(|i| format!("first {i}"))
+                .chain(std::iter::once(
+                    "mcp summary\nrow two\nrow three\nfinish line".to_string(),
+                ))
+                .collect::<Vec<String>>()
+                .into(),
+            ..App::default()
+        }
+        .with_layout(layout.clone());
+        let areas = pane_areas(Rect::new(0, 0, 120, 12), &layout, &["prompt", "response"]);
+        let response = areas["response"];
+        let buffer = render(&app, 120, 12);
+        let last_row = row_text(&buffer, response.bottom() - 2);
+        assert!(last_row.contains("finish line"), "{last_row}");
+    }
+
+    #[test]
     fn tail_offset_saturates_past_u16() {
         let lines = vec!["x".to_string(); 70_000];
         assert_eq!(tail_offset(&lines, 80, 1), u16::MAX);
