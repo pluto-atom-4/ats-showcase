@@ -166,9 +166,18 @@ fn split_cells(
     }
 }
 
+// One entry can hold several '\n'-separated rows; render and measure must share this split.
+fn displayed_lines(entry: &str) -> impl Iterator<Item = &str> {
+    entry.split('\n')
+}
+
 fn tail_offset(lines: &[String], width: u16, height: u16) -> u16 {
     let width = usize::from(width.max(1));
-    let rows: usize = lines.iter().map(|line| wrapped_rows(line, width)).sum();
+    let rows: usize = lines
+        .iter()
+        .flat_map(|entry| displayed_lines(entry))
+        .map(|line| wrapped_rows(line, width))
+        .sum();
     u16::try_from(rows.saturating_sub(usize::from(height))).unwrap_or(u16::MAX)
 }
 
@@ -201,7 +210,7 @@ fn pane_body<'a>(app: &'a App, id: &str) -> Paragraph<'a> {
             let lines: Vec<Line<'a>> = app
                 .response
                 .iter()
-                .flat_map(|entry| entry.split('\n'))
+                .flat_map(|entry| displayed_lines(entry))
                 .map(response_line)
                 .collect();
             Paragraph::new(lines).wrap(Wrap { trim: false })
