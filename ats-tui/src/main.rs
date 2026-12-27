@@ -15,6 +15,7 @@ mod tool_catalog;
 mod tool_request;
 mod ui;
 
+use std::backtrace::Backtrace;
 use std::env;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
@@ -203,9 +204,35 @@ fn restore_terminal() {
 fn install_panic_hook() {
     let default_hook = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
+        let report = format_panic_report(
+            &panic_location(info),
+            &panic_payload(info),
+            &Backtrace::force_capture(),
+        );
+        log::error!("{report}");
         restore_terminal();
         default_hook(info);
     }));
+}
+
+fn panic_location(info: &panic::PanicHookInfo<'_>) -> String {
+    info.location().map_or_else(
+        || "unknown location".to_owned(),
+        |l| format!("{}:{}:{}", l.file(), l.line(), l.column()),
+    )
+}
+
+fn panic_payload(info: &panic::PanicHookInfo<'_>) -> String {
+    let payload = info.payload();
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-string panic payload".to_owned())
+}
+
+fn format_panic_report(location: &str, payload: &str, backtrace: &Backtrace) -> String {
+    format!("panic at {location}: {payload}\nbacktrace:\n{backtrace}")
 }
 
 #[cfg(unix)]
@@ -333,6 +360,14 @@ fn copy_selection(sel: &mouse_select::Selection, snapshot: Option<&ratatui::buff
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panic_report_carries_payload_and_backtrace() {
+        let backtrace = Backtrace::force_capture();
+        let report = format_panic_report("src/x.rs:1:2", "boom", &backtrace);
+        assert!(report.contains("boom"));
+        assert!(report.contains("backtrace"));
+    }
 
     #[test]
     fn repo_root_holds_pyproject() {
