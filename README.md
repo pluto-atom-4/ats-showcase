@@ -82,6 +82,17 @@ python -m src.cli all --cv data/cv.json --config config/companies.json --no-tui
 
 **When TUI is disabled**: Falls back to traditional text output (useful for CI/CD or piped output).
 
+## Run ats-tui
+
+Paste from the project root; the config is read from `ats-tui.toml` there (git-ignored).
+
+```bash
+cp -n ats-tui/ats-tui.example.toml ats-tui.toml
+cargo run --manifest-path ats-tui/Cargo.toml
+```
+
+Crashes and errors are written to `ats-tui.log` in the project root (`[log].path`); set `[log] level = "debug"` to also record key presses.
+
 ## 🌍 Environment Configuration
 
 ATS Showcase requires environment variables for API keys and configuration. Set them in `.env` (created during quick start).
