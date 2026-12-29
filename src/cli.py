@@ -12,10 +12,10 @@ import anthropic
 import typer
 from dotenv import load_dotenv
 
-from browser.crawler import Crawler
 from formatters.markdown_viewer import MarkdownReportViewer
 from id_generation import generate_job_id
 from integrity import DataPurger, IntegrityChecker
+from src.poc.tweak.crawl_list import crawl_companies
 from storage.assessment_store import AssessmentStore
 from storage.export import ExportConfig, MarkdownExporter
 
@@ -186,40 +186,32 @@ def _save_crawl_results_by_company(results: dict[str, Any]) -> None:
         if jobs:
             output_file = Path("data/extracted_jobs") / f"{company_name.lower()}_jobs.json"
             output_file.parent.mkdir(parents=True, exist_ok=True)
-            jobs_data = [job.model_dump(mode="json") for job in jobs]
             with open(output_file, "w") as f:
-                json.dump(jobs_data, f, indent=2, default=str)
+                json.dump(jobs, f, indent=2, default=str)
             typer.echo(f"      Saved to: {output_file}")
 
 
-def _run_crawl_async(crawler: Crawler, enabled_companies: dict[str, Any]) -> dict[str, Any]:
-    """Execute async crawl with error handling.
-
-    Args:
-        crawler: Crawler instance
-        enabled_companies: Dictionary of companies to crawl
-
-    Returns:
-        Dictionary of crawl results
+def _run_crawl_async(
+    enabled_companies: dict[str, Any], headless: bool, timeout_ms: int
+) -> dict[str, list[dict[str, Any]]]:
+    """Crawl enabled companies, save their jobs, and return them keyed by company.
 
     Raises:
-        typer.Exit: On crawl failure
+        typer.Exit: On crawl failure or when no company returned a result
     """
-    import asyncio
+    try:
+        results = asyncio.run(crawl_companies(enabled_companies, headless=headless, timeout_ms=timeout_ms))
+    except Exception as e:
+        logger.error(f"Crawl failed: {e}", exc_info=True)
+        typer.echo(f"❌ Crawl failed: {e}", err=True)
+        raise typer.Exit(1) from None
 
-    async def run_crawl() -> dict[str, Any]:
-        try:
-            results: dict[str, Any] = await crawler.crawl_multiple(enabled_companies)
-            _save_crawl_results_by_company(results)
-            return results
-        except Exception as e:
-            logger.error(f"Crawl failed: {e}", exc_info=True)
-            typer.echo(f"\n❌ Crawl failed: {e}", err=True)
-            raise typer.Exit(1) from None
-        finally:
-            await crawler.close()
+    if not results:
+        typer.echo("❌ no jobs crawled", err=True)
+        raise typer.Exit(1)
 
-    return asyncio.run(run_crawl())
+    _save_crawl_results_by_company(results)
+    return results
 
 
 def _run_phase_crawl(
@@ -248,8 +240,7 @@ def _run_phase_crawl(
     companies = _load_crawl_config(config, config_dir)
     enabled_companies = _validate_crawl_companies(companies)
 
-    crawler = Crawler(headless=headless, timeout_ms=30000)
-    crawl_results = _run_crawl_async(crawler, enabled_companies)
+    crawl_results = _run_crawl_async(enabled_companies, headless=headless, timeout_ms=30000)
 
     phase_time = time.time() - phase_start
     typer.echo(f"⏱️  Phase 1 took {phase_time:.2f}s\n")
@@ -1160,28 +1151,6 @@ def _prepare_enabled_companies(companies: dict[str, Any]) -> dict[str, Any]:
     return enabled_companies
 
 
-def _save_crawled_results(results: dict[str, Any]) -> None:
-    """Save crawled job results to JSON files.
-
-    Args:
-        results: Dictionary mapping company_name → list of jobs
-    """
-    total_jobs = sum(len(jobs) for jobs in results.values())
-    typer.echo(f"\n✅ Crawl complete! Extracted {total_jobs} total jobs\n")
-
-    for company_name, jobs in results.items():
-        typer.echo(f"   • {company_name}: {len(jobs)} jobs")
-
-        if jobs:
-            output_file = Path("data/extracted_jobs") / f"{company_name.lower()}_jobs.json"
-            output_file.parent.mkdir(parents=True, exist_ok=True)
-
-            jobs_data = [job.model_dump(mode="json") for job in jobs]
-            with open(output_file, "w") as f:
-                json.dump(jobs_data, f, indent=2, default=str)
-            typer.echo(f"      Saved to: {output_file}")
-
-
 @app.command()
 def crawl(
     config: Optional[str] = typer.Option(None, help="Companies config file"),
@@ -1202,22 +1171,7 @@ def crawl(
 
     enabled_companies = _prepare_enabled_companies(companies)
 
-    crawler = Crawler(headless=headless, timeout_ms=timeout)
-
-    async def run_crawl() -> Any:
-        try:
-            results = await crawler.crawl_multiple(enabled_companies)
-            _save_crawled_results(results)
-            return results
-
-        except Exception as e:
-            logger.error(f"Crawl failed: {e}", exc_info=True)
-            typer.echo(f"\n❌ Crawl failed: {e}", err=True)
-            raise typer.Exit(1) from None
-        finally:
-            await crawler.close()
-
-    asyncio.run(run_crawl())
+    _run_crawl_async(enabled_companies, headless=headless, timeout_ms=timeout)
 
 
 def _validate_and_load_job_files(extracted_dir: Path) -> List[Path]:
