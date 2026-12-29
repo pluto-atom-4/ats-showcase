@@ -55,7 +55,10 @@ impl ToolCatalog {
         let descriptions = tools
             .iter()
             .filter_map(|tool| {
-                Some((tool.name.to_string(), tool.description.as_ref()?.to_string()))
+                Some((
+                    tool.name.to_string(),
+                    tool.description.as_ref()?.to_string(),
+                ))
             })
             .collect();
         Self {
@@ -290,7 +293,10 @@ mod tests {
             names(catalog.flag_params("crawl_list")),
             ["--company", "--headless", "--help"]
         );
-        assert_eq!(flag_names(catalog.flags("crawl_list")), ["--company", "--headless"]);
+        assert_eq!(
+            flag_names(catalog.flags("crawl_list")),
+            ["--company", "--headless"]
+        );
     }
 
     #[test]
