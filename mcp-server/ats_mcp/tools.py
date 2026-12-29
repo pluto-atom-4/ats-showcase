@@ -60,10 +60,13 @@ TOOL_FLAGS: dict[str, dict[str, FlagKind]] = {
     "batch_processor": ALLOWED_BATCH,
 }
 
-# Mirrors CLI argparse required=True; --output is server-named from output_dir but still required by the CLI.
+# Server-computed flags are not advertised; the CLI still requires --output, the TUI cannot supply it.
+SERVER_COMPUTED_FLAGS: frozenset[str] = frozenset({"--output", "--output-json"})
+
+# Mirrors CLI argparse required=True, minus SERVER_COMPUTED_FLAGS.
 REQUIRED: dict[str, frozenset[str]] = {
     "crawl_list": frozenset(),
-    "crawl_details": frozenset({"--input", "--output"}),
+    "crawl_details": frozenset({"--input"}),
     "batch_processor": frozenset(),
 }
 
@@ -85,6 +88,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
 def flags_meta(tool: str) -> dict[str, Any]:
     entries: list[dict[str, Any]] = []
     for flag, kind in TOOL_FLAGS[tool].items():
+        if flag in SERVER_COMPUTED_FLAGS:
+            continue
         entry: dict[str, Any] = {"flag": flag, "kind": kind, "required": flag in REQUIRED[tool]}
         if flag in DEFAULTS[tool]:
             entry["default"] = DEFAULTS[tool][flag]

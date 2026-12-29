@@ -130,15 +130,16 @@ def test_allowed_flags_meta_matches_allowed_tables() -> None:
     }
 
     for name, table in tables.items():
+        advertised = {f: k for f, k in table.items() if f not in SERVER_COMPUTED_FLAGS}
         entries = (tools[name].meta or {})["ats/allowedFlags"]
-        assert [e["flag"] for e in entries] == list(table.keys())
-        assert [e["kind"] for e in entries] == list(table.values())
+        assert [e["flag"] for e in entries] == list(advertised.keys())
+        assert [e["kind"] for e in entries] == list(advertised.values())
         assert {e["flag"] for e in entries if e["required"]} == EXPECTED_REQUIRED[name]
 
 
 EXPECTED_REQUIRED: dict[str, set[str]] = {
     "crawl_list": set(),
-    "crawl_details": {"--input", "--output"},
+    "crawl_details": {"--input"},
     "batch_processor": set(),
 }
 
@@ -170,7 +171,7 @@ def test_meta_required_and_flags_match_cli_argparse(monkeypatch: pytest.MonkeyPa
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
     entries = (tools[tool].meta or {})["ats/allowedFlags"]
 
-    assert {e["flag"] for e in entries if e["required"]} == cli_required
+    assert {e["flag"] for e in entries if e["required"]} == cli_required - SERVER_COMPUTED_FLAGS
     assert {e["flag"] for e in entries} <= cli_flags
 
 
