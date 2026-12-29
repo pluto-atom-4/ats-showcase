@@ -27,10 +27,28 @@ pub(crate) const CRAWL_LIST_FLAGS: &[FlagSpec] = &[
 const CRAWL_DETAILS_FLAGS: &[FlagSpec] = &[
     ("--input", "input", Kind::Text),
     ("--max-jobs", "max_jobs", Kind::Int),
+    ("--timeout-ms", "timeout_ms", Kind::Int),
+    ("--config-dir", "config_dir", Kind::Text),
 ];
 const BATCH_PROCESSOR_FLAGS: &[FlagSpec] = &[
     ("--input-path", "input_path", Kind::Text),
     ("--company", "company", Kind::Text),
+    ("--config-dir", "config_dir", Kind::Text),
+    (
+        "--min-sections-for-real-jd",
+        "min_sections_for_real_jd",
+        Kind::Int,
+    ),
+    (
+        "--min-description-chars",
+        "min_description_chars",
+        Kind::Int,
+    ),
+    (
+        "--fallback-min-section-confidence",
+        "fallback_min_section_confidence",
+        Kind::Text,
+    ),
 ];
 
 fn flags_to_json(args: &[String], allowed: &[FlagSpec]) -> Result<Value, String> {
@@ -127,5 +145,49 @@ mod tests {
         ];
         let actual: Vec<&str> = CRAWL_LIST_FLAGS.iter().map(|(name, _, _)| *name).collect();
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn details_and_batch_accept_advertised_flags() {
+        let args = |raw: &[&str]| raw.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        assert_eq!(
+            flags_to_json(
+                &args(&["--timeout-ms", "5", "--config-dir", "c"]),
+                CRAWL_DETAILS_FLAGS
+            ),
+            Ok(json!({ "timeout_ms": 5, "config_dir": "c" }))
+        );
+        assert_eq!(
+            flags_to_json(
+                &args(&[
+                    "--input-path",
+                    "p",
+                    "--config-dir",
+                    "c",
+                    "--min-sections-for-real-jd",
+                    "3",
+                    "--min-description-chars",
+                    "200",
+                    "--fallback-min-section-confidence",
+                    "0.5",
+                ]),
+                BATCH_PROCESSOR_FLAGS,
+            ),
+            Ok(json!({
+                "input_path": "p",
+                "config_dir": "c",
+                "min_sections_for_real_jd": 3,
+                "min_description_chars": 200,
+                "fallback_min_section_confidence": "0.5",
+            }))
+        );
+        assert_eq!(
+            flags_to_json(&args(&["--output", "x"]), CRAWL_DETAILS_FLAGS),
+            Err("unknown argument `--output`".to_owned())
+        );
+        assert_eq!(
+            flags_to_json(&args(&["--output-json", "x"]), BATCH_PROCESSOR_FLAGS),
+            Err("unknown argument `--output-json`".to_owned())
+        );
     }
 }
