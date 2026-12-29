@@ -635,12 +635,15 @@ async def crawl_companies(
         for company_key, company_config in companies.items():
             if not company_config.get("enabled", True):
                 continue
-            results[company_key] = await crawl_company_jobs(
-                browser,
-                company_key,
-                company_config,
-                timeout_ms=timeout_ms,
-            )
+            try:
+                results[company_key] = await crawl_company_jobs(
+                    browser,
+                    company_key,
+                    company_config,
+                    timeout_ms=timeout_ms,
+                )
+            except Exception:
+                logger.exception(f"Skipping {company_key}: crawl raised")
         return results
     finally:
         await close_browser(playwright, browser)

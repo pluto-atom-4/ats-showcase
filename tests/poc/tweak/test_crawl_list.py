@@ -1821,8 +1821,8 @@ class TestCrawlCompanies:
         mock_close.assert_awaited_once_with("pw", browser)
 
     @pytest.mark.asyncio
-    async def test_browser_closed_when_company_raises(self):
-        """close_browser runs even if crawl_company_jobs raises."""
+    async def test_browser_closed_and_error_not_propagated_when_company_raises(self):
+        """close_browser runs and a raising company does not propagate out of crawl_companies."""
         companies: Dict[str, Dict[str, Any]] = {"Alpha": {"enabled": True}}
         browser = MagicMock(name="browser")
         with (
@@ -1833,7 +1833,51 @@ class TestCrawlCompanies:
                 new=AsyncMock(side_effect=RuntimeError("boom")),
             ),
         ):
-            with pytest.raises(RuntimeError, match="boom"):
-                await crawl_companies(companies, headless=True, timeout_ms=1000)
+            result = await crawl_companies(companies, headless=True, timeout_ms=1000)
 
+        assert result == {}
+        mock_close.assert_awaited_once_with("pw", browser)
+
+    @pytest.mark.asyncio
+    async def test_failing_company_skipped_and_others_returned(self):
+        """A company that raises is absent from the result; the rest still return."""
+        companies: Dict[str, Dict[str, Any]] = {
+            "Alpha": {"enabled": True},
+            "Beta": {"enabled": True},
+            "Gamma": {"enabled": True},
+        }
+        browser = MagicMock(name="browser")
+
+        async def fake_crawl(b, key, cfg, timeout_ms=0):
+            if key == "Beta":
+                raise RuntimeError("boom")
+            return [{"company": key}]
+
+        with (
+            patch("src.poc.tweak.crawl_list.init_browser", new=AsyncMock(return_value=("pw", browser))),
+            patch("src.poc.tweak.crawl_list.close_browser", new=AsyncMock()) as mock_close,
+            patch("src.poc.tweak.crawl_list.crawl_company_jobs", new=AsyncMock(side_effect=fake_crawl)) as mock_crawl,
+        ):
+            result = await crawl_companies(companies, headless=True, timeout_ms=1000)
+
+        assert result == {"Alpha": [{"company": "Alpha"}], "Gamma": [{"company": "Gamma"}]}
+        assert [c.args[1] for c in mock_crawl.await_args_list] == ["Alpha", "Beta", "Gamma"]
+        mock_close.assert_awaited_once_with("pw", browser)
+
+    @pytest.mark.asyncio
+    async def test_all_companies_failing_returns_empty_dict(self):
+        """When every company raises, the result is {} and the browser is still closed."""
+        companies: Dict[str, Dict[str, Any]] = {"Alpha": {"enabled": True}, "Beta": {"enabled": True}}
+        browser = MagicMock(name="browser")
+        with (
+            patch("src.poc.tweak.crawl_list.init_browser", new=AsyncMock(return_value=("pw", browser))),
+            patch("src.poc.tweak.crawl_list.close_browser", new=AsyncMock()) as mock_close,
+            patch(
+                "src.poc.tweak.crawl_list.crawl_company_jobs",
+                new=AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+        ):
+            result = await crawl_companies(companies, headless=True, timeout_ms=1000)
+
+        assert result == {}
         mock_close.assert_awaited_once_with("pw", browser)
