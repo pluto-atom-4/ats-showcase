@@ -22,6 +22,7 @@ pub struct ToolCatalog {
     flags: HashMap<String, Vec<FlagHint>>,
     // Same flags as `flags`, shaped as ParamHint so `App::param_hint` can return a borrow.
     flag_params: HashMap<String, Vec<ParamHint>>,
+    descriptions: HashMap<String, String>,
 }
 
 impl ToolCatalog {
@@ -37,20 +38,31 @@ impl ToolCatalog {
         let flag_params = flags
             .iter()
             .map(|(tool, hints)| {
-                let shaped = hints
+                let mut shaped: Vec<ParamHint> = hints
                     .iter()
                     .map(|hint| ParamHint {
                         name: hint.flag.clone(),
                         required: hint.required,
                     })
                     .collect();
+                shaped.push(ParamHint {
+                    name: HELP_FLAG.to_owned(),
+                    required: false,
+                });
                 (tool.clone(), shaped)
+            })
+            .collect();
+        let descriptions = tools
+            .iter()
+            .filter_map(|tool| {
+                Some((tool.name.to_string(), tool.description.as_ref()?.to_string()))
             })
             .collect();
         Self {
             params,
             flags,
             flag_params,
+            descriptions,
         }
     }
 
@@ -65,9 +77,18 @@ impl ToolCatalog {
     pub fn flag_params(&self, tool: &str) -> &[ParamHint] {
         self.flag_params.get(tool).map_or(&[], Vec::as_slice)
     }
+
+    pub fn description(&self, tool: &str) -> Option<&str> {
+        self.descriptions.get(tool).map(String::as_str)
+    }
+
+    pub fn knows(&self, tool: &str) -> bool {
+        self.params.contains_key(tool)
+    }
 }
 
 const ALLOWED_FLAGS_META: &str = "ats/allowedFlags";
+pub const HELP_FLAG: &str = "--help";
 
 fn flag_hints(tool: &Tool) -> Vec<FlagHint> {
     let Some(entries) = tool
@@ -248,7 +269,49 @@ mod tests {
             json!({"type": "object", "properties": {}}),
         )]);
         assert!(catalog.flags("crawl_list").is_empty());
-        assert!(catalog.flag_params("crawl_list").is_empty());
+        assert_eq!(
+            catalog.flag_params("crawl_list"),
+            [ParamHint {
+                name: "--help".into(),
+                required: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn help_flag_is_last_in_flag_params() {
+        let catalog = ToolCatalog::from_tools(&[flagged_tool(json!({
+            "ats/allowedFlags": [
+                {"flag": "--company", "kind": "str", "required": false},
+                {"flag": "--headless", "kind": "bool", "required": true}
+            ]
+        }))]);
+        assert_eq!(
+            names(catalog.flag_params("crawl_list")),
+            ["--company", "--headless", "--help"]
+        );
+        assert_eq!(flag_names(catalog.flags("crawl_list")), ["--company", "--headless"]);
+    }
+
+    #[test]
+    fn description_is_exposed_per_tool() {
+        let catalog = ToolCatalog::from_tools(&[tool(
+            "query_jobs",
+            json!({"type": "object", "properties": {}}),
+        )]);
+        assert_eq!(catalog.description("query_jobs"), Some("test tool"));
+        assert_eq!(catalog.description("missing"), None);
+        assert!(catalog.knows("query_jobs"));
+        assert!(!catalog.knows("missing"));
+    }
+
+    #[test]
+    fn tool_without_description_has_none() {
+        let mut bare = tool("stats", json!({"type": "object", "properties": {}}));
+        bare.description = None;
+        let catalog = ToolCatalog::from_tools(&[bare]);
+        assert_eq!(catalog.description("stats"), None);
+        assert!(catalog.knows("stats"));
     }
 
     #[test]
@@ -343,5 +406,6 @@ mod tests {
     fn tool_catalog_default_is_empty() {
         assert!(ToolCatalog::default().params("query_jobs").is_empty());
         assert!(ToolCatalog::default().flags("query_jobs").is_empty());
+        assert!(!ToolCatalog::default().knows("query_jobs"));
     }
 }
