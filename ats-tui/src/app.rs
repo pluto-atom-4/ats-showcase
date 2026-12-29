@@ -720,7 +720,6 @@ impl App {
             .find(|hint| hint.name.starts_with(prefix) && !done.contains(&hint.name.as_str()))
     }
 
-    /// Lines for `/<word> --help`: the description, or usage when none is advertised, plus flags.
     fn help_lines(&self, word: &str) -> Vec<String> {
         let Some(tool) = tool_for_word(word) else {
             return Vec::new();
@@ -1121,7 +1120,6 @@ impl App {
     }
 }
 
-/// The command word of a `/<cmd> --help` or `/<cmd> -h` line.
 fn help_word(line: &str) -> Option<&'static str> {
     let mut parts = line.trim().strip_prefix('/')?.split_whitespace();
     let word = parts.next()?;
