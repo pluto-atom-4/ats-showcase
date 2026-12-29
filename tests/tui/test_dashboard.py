@@ -1,6 +1,7 @@
 """Tests for TUI dashboard and panels."""
 
 from typing import cast
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -219,3 +220,39 @@ class TestJobTable:
         table = JobTable(state_manager)
         assert hasattr(table, "update_rows")
         assert callable(table.update_rows)
+
+
+class TestDashboardCrawlPhase:
+    """Tests for the crawl phase backed by crawl_companies."""
+
+    @pytest.mark.asyncio
+    async def test_crawl_phase_reads_job_dicts(self, monkeypatch):
+        """Crawl phase completes and registers jobs read by dict key."""
+        state = StateManager()
+        companies = {"acme": {"url": "https://acme.example/jobs", "enabled": True}}
+        dashboard = ATPDashboard(state, companies=companies, headless=True)
+        monkeypatch.setattr(dashboard, "_show_panel", lambda _panel_id: None)
+        results = {
+            "acme": [
+                {
+                    "id": "job-1",
+                    "title": "Engineer",
+                    "company": "Acme",
+                    "location": "Remote",
+                    "url": "https://acme.example/jobs/1",
+                    "description": "Build things",
+                }
+            ]
+        }
+
+        with patch("src.tui.dashboard.crawl_companies", new=AsyncMock(return_value=results)) as mock_crawl:
+            await dashboard._phase_crawl()
+
+        mock_crawl.assert_awaited_once_with(companies, headless=True)
+        assert state.phase_status["crawl"] == PhaseStatus.COMPLETED
+        job = state.jobs["job-1"]
+        assert job["title"] == "Engineer"
+        assert job["company"] == "Acme"
+        assert job["location"] == "Remote"
+        assert job["url"] == "https://acme.example/jobs/1"
+        assert job["description"] == "Build things"

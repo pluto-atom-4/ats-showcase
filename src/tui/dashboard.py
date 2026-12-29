@@ -11,7 +11,7 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Footer, Static
 
-from src.browser.crawler import Crawler
+from src.poc.tweak.crawl_list import crawl_companies
 from src.tui.dialogs.job_review import JobReviewDialog
 from src.tui.models.state import PhaseStatus, StateManager
 from src.tui.panels.assess_panel import AssessPanel
@@ -262,22 +262,20 @@ class ATPDashboard(Screen[None]):
             return
 
         try:
-            crawler = Crawler(headless=self.headless)
-            results = await crawler.crawl_multiple(self.companies)
-            await crawler.close()
+            results = await crawl_companies(self.companies, headless=self.headless)
 
             total_jobs = sum(len(jobs) for jobs in results.values())
 
             for _, jobs in results.items():
                 for job in jobs:
-                    job_id = job.id or f"{job.company}_{job.title}"
+                    job_id = job["id"] or f"{job['company']}_{job['title']}"
                     self.state.add_job(
                         job_id=job_id,
-                        title=job.title,
-                        company=job.company,
-                        location=job.location or "Unknown",
-                        url=str(job.url) if job.url else "",
-                        description=job.description or "",
+                        title=job["title"],
+                        company=job["company"],
+                        location=job["location"] or "Unknown",
+                        url=str(job["url"]) if job["url"] else "",
+                        description=job["description"] or "",
                     )
 
                     self.state.increment_phase_progress("crawl")
