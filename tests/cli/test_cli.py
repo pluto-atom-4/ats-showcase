@@ -6,7 +6,18 @@ a `PreprocessedJob`. Issue #195 / Phase 8 added `title` and
 query, TUI job table) don't have to re-parse them out of `clean_text`.
 """
 
-from src.cli import _preprocess_single_job
+import inspect
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+import pytest
+import typer
+from typer.testing import CliRunner
+
+import src.cli as cli_module
+from src.cli import _preprocess_single_job, _run_phase_crawl, app
 from src.tokenization.chunker import SemanticChunker
 from src.tokenization.counter import TokenCounter
 from src.tokenization.preprocessor import Preprocessor
@@ -68,3 +79,151 @@ class TestPreprocessSingleJobFieldMapping:
         )
 
         assert result is None
+
+
+JOB_DICT: dict[str, Any] = {
+    "title": "Backend Engineer",
+    "company": "Acme",
+    "location": "Remote",
+    "url": "https://acme.example/jobs/1",
+    "description": "Build Python services with FastAPI and PostgreSQL.",
+}
+
+
+def _write_config(path: Path) -> Path:
+    config = {"companies": {"Acme": {"enabled": True, "url": "https://acme.example/careers"}}}
+    path.write_text(json.dumps(config), encoding="utf-8")
+    return path
+
+
+class TestCrawlCompaniesRewire:
+    """`crawl` and the workflow crawl phase use crawl_companies and write dict jobs."""
+
+    def test_writes_dict_jobs_to_lowercased_path(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+        mock = AsyncMock(return_value={"Acme": [JOB_DICT]})
+
+        with patch("src.cli.crawl_companies", mock):
+            result = CliRunner().invoke(app, ["crawl", "--config", str(config)])
+
+        assert result.exit_code == 0, result.output
+        out_file = tmp_path / "data" / "extracted_jobs" / "acme_jobs.json"
+        assert json.loads(out_file.read_text(encoding="utf-8")) == [JOB_DICT]
+
+    def test_all_companies_failed_exits_1(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+
+        with patch("src.cli.crawl_companies", AsyncMock(return_value={})):
+            result = CliRunner().invoke(app, ["crawl", "--config", str(config)])
+
+        assert result.exit_code == 1
+        assert "no jobs crawled" in result.output
+
+    def test_partial_failure_exits_0(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = tmp_path / "companies.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "companies": {
+                        "Acme": {"enabled": True, "url": "https://acme.example/careers"},
+                        "Globex": {"enabled": True, "url": "https://globex.example/careers"},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        with patch("src.cli.crawl_companies", AsyncMock(return_value={"Acme": [JOB_DICT]})):
+            result = CliRunner().invoke(app, ["crawl", "--config", str(config)])
+
+        assert result.exit_code == 0, result.output
+
+    def test_timeout_and_no_headless_pass_through(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+        mock = AsyncMock(return_value={"Acme": [JOB_DICT]})
+
+        with patch("src.cli.crawl_companies", mock):
+            result = CliRunner().invoke(app, ["crawl", "--config", str(config), "--timeout", "5000", "--no-headless"])
+
+        assert result.exit_code == 0, result.output
+        assert mock.await_args is not None
+        assert mock.await_args.kwargs == {"headless": False, "timeout_ms": 5000}
+
+    def test_company_with_no_jobs_exits_0(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+
+        with patch("src.cli.crawl_companies", AsyncMock(return_value={"Acme": []})):
+            result = CliRunner().invoke(app, ["crawl", "--config", str(config)])
+
+        assert result.exit_code == 0, result.output
+        assert "0 jobs" in result.output
+
+    def test_exception_exits_1_with_crawl_failed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+
+        with patch("src.cli.crawl_companies", AsyncMock(side_effect=RuntimeError("browser down"))):
+            result = CliRunner().invoke(app, ["crawl", "--config", str(config)])
+
+        assert result.exit_code == 1
+        assert "Crawl failed" in result.output
+
+
+class TestRunPhaseCrawl:
+    """Workflow crawl phase uses a 30s timeout and stops cleanly at up_to=crawl."""
+
+    def test_uses_30000_timeout_and_default_headless(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+        mock = AsyncMock(return_value={"Acme": [JOB_DICT]})
+
+        with patch("src.cli.crawl_companies", mock), pytest.raises(typer.Exit) as exc:
+            _run_phase_crawl(str(config), None, True, "crawl")
+
+        assert exc.value.exit_code == 0
+        assert mock.await_args is not None
+        assert mock.await_args.kwargs == {"headless": True, "timeout_ms": 30000}
+
+    def test_failing_crawl_exits_1_even_when_up_to_crawl(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = _write_config(tmp_path / "companies.json")
+
+        with (
+            patch("src.cli.crawl_companies", AsyncMock(side_effect=RuntimeError("boom"))),
+            pytest.raises(typer.Exit) as exc,
+        ):
+            _run_phase_crawl(str(config), None, True, "crawl")
+
+        assert exc.value.exit_code == 1
+
+
+class TestPreprocessDropsJobsWithoutUrlOrDescription:
+    """Known drop: jobs with url="" or description=None are silently skipped (follow-up issue)."""
+
+    @pytest.mark.parametrize("override", [{"url": ""}, {"description": None}])
+    def test_invalid_job_is_dropped(self, override: dict[str, Any]) -> None:
+        job_dict = {**JOB_DICT, **override}
+
+        result = _preprocess_single_job(
+            job_dict=job_dict,
+            chunker=SemanticChunker(),
+            counter=TokenCounter(),
+            preprocessor=Preprocessor(),
+            pricing_date="2026-07-18",
+            show_estimates=False,
+            job_index=1,
+        )
+
+        assert result is None
+
+
+def test_cli_source_does_not_reference_browser_crawler() -> None:
+    source = inspect.getsource(cli_module)
+
+    assert "browser.crawler" not in source
+    assert "Crawler" not in source
