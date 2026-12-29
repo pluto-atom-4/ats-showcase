@@ -3,7 +3,7 @@
 import json
 import logging
 from datetime import datetime
-from typing import cast
+from typing import Any, Dict, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,6 +11,7 @@ import pytest
 from src.poc.tweak.crawl_list import (
     _crawl_company_with_status,
     crawl_all_companies,
+    crawl_companies,
     crawl_company_jobs,
     extract_detail_page_fields,
     extract_job_from_container,
@@ -1788,3 +1789,51 @@ class TestCrawlAllCompaniesStatusSummary:
         mock_crawl.assert_awaited_once()
         assert json.loads((tmp_path / "Alpha_jobs.json").read_text(encoding="utf-8")) == [{"id": "n1"}, {"id": "n2"}]
         assert _read_summary(tmp_path) == [{"company": "Alpha", "status": "ok", "jobs": 2}]
+
+
+class TestCrawlCompanies:
+    """Test suite for crawl_companies browser lifecycle and enabled filtering."""
+
+    @pytest.mark.asyncio
+    async def test_returns_jobs_keyed_by_enabled_company_only(self):
+        """Disabled companies are skipped; each enabled one maps to its job dicts."""
+        companies: Dict[str, Dict[str, Any]] = {
+            "Alpha": {"enabled": True, "url": "https://a.example"},
+            "Beta": {"enabled": False, "url": "https://b.example"},
+            "Gamma": {"url": "https://g.example"},
+        }
+        browser = MagicMock(name="browser")
+        with (
+            patch("src.poc.tweak.crawl_list.init_browser", new=AsyncMock(return_value=("pw", browser))),
+            patch("src.poc.tweak.crawl_list.close_browser", new=AsyncMock()) as mock_close,
+            patch(
+                "src.poc.tweak.crawl_list.crawl_company_jobs",
+                new=AsyncMock(side_effect=lambda b, key, cfg, timeout_ms=0: [{"company": key}]),
+            ) as mock_crawl,
+        ):
+            result = await crawl_companies(companies, headless=True, timeout_ms=1234)
+
+        assert result == {"Alpha": [{"company": "Alpha"}], "Gamma": [{"company": "Gamma"}]}
+        called_keys = [c.args[1] for c in mock_crawl.await_args_list]
+        assert called_keys == ["Alpha", "Gamma"]
+        assert all(c.args[0] is browser for c in mock_crawl.await_args_list)
+        assert all(c.kwargs["timeout_ms"] == 1234 for c in mock_crawl.await_args_list)
+        mock_close.assert_awaited_once_with("pw", browser)
+
+    @pytest.mark.asyncio
+    async def test_browser_closed_when_company_raises(self):
+        """close_browser runs even if crawl_company_jobs raises."""
+        companies: Dict[str, Dict[str, Any]] = {"Alpha": {"enabled": True}}
+        browser = MagicMock(name="browser")
+        with (
+            patch("src.poc.tweak.crawl_list.init_browser", new=AsyncMock(return_value=("pw", browser))),
+            patch("src.poc.tweak.crawl_list.close_browser", new=AsyncMock()) as mock_close,
+            patch(
+                "src.poc.tweak.crawl_list.crawl_company_jobs",
+                new=AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+        ):
+            with pytest.raises(RuntimeError, match="boom"):
+                await crawl_companies(companies, headless=True, timeout_ms=1000)
+
+        mock_close.assert_awaited_once_with("pw", browser)
