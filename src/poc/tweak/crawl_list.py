@@ -623,6 +623,29 @@ async def crawl_company_jobs(
     return jobs
 
 
+async def crawl_companies(
+    companies: Dict[str, Dict[str, Any]],
+    headless: bool = True,
+    timeout_ms: int = 30000,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Crawl each enabled company in one browser session and return its job dicts keyed by company."""
+    playwright, browser = await init_browser(headless=headless)
+    try:
+        results: Dict[str, List[Dict[str, Any]]] = {}
+        for company_key, company_config in companies.items():
+            if not company_config.get("enabled", True):
+                continue
+            results[company_key] = await crawl_company_jobs(
+                browser,
+                company_key,
+                company_config,
+                timeout_ms=timeout_ms,
+            )
+        return results
+    finally:
+        await close_browser(playwright, browser)
+
+
 def _existing_job_count(path: Path) -> Optional[int]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
