@@ -51,6 +51,15 @@ use tool_request::CRAWL_LIST_FLAGS;
 
 const DEFAULT_MCP_CMD: &str = "uv run python mcp-server";
 const DEFAULT_CONFIG_FILE: &str = "ats-tui.toml";
+const HELP_TEXT: &str = concat!(
+    "ats-tui - terminal UI for the ATS Showcase MCP server\n",
+    "\n",
+    "Usage: ats-tui [--config <path>]\n",
+    "\n",
+    "Options:\n",
+    "  --config <path>  TOML config file, relative to the repo root; default ats-tui.toml\n",
+    "  -h, --help       Print this help and exit",
+);
 // Poll instead of blocking read so the loop sees the quit flag from a signal.
 const TICK: Duration = Duration::from_millis(100);
 
@@ -60,6 +69,10 @@ fn repo_root() -> PathBuf {
         .parent()
         .unwrap_or(Path::new("."))
         .to_path_buf()
+}
+
+fn wants_help(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--help" || a == "-h")
 }
 
 /// Returns the path after the first `--config`; a flag with no value is an error.
@@ -122,6 +135,10 @@ fn build_command(spec: &str, root: &Path) -> Option<ProcessCommand> {
 
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    if wants_help(&args) {
+        println!("{HELP_TEXT}");
+        std::process::exit(0);
+    }
     // Exits before ratatui::init so the error prints to a normal terminal, not raw mode.
     let root = repo_root();
     let (config, mut startup) = load_startup_config(&args, &root).unwrap_or_else(|message| {
@@ -397,6 +414,23 @@ mod tests {
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn wants_help_detects_long_and_short_flags() {
+        assert!(wants_help(&argv(&["--help"])));
+        assert!(wants_help(&argv(&["-h"])));
+        assert!(wants_help(&argv(&["--config", "a.toml", "-h"])));
+        assert!(!wants_help(&argv(&[])));
+        assert!(!wants_help(&argv(&["--config", "a.toml"])));
+    }
+
+    #[test]
+    fn help_text_lists_own_options_only() {
+        assert!(HELP_TEXT.contains("--config"));
+        assert!(HELP_TEXT.contains("-h, --help"));
+        assert!(!HELP_TEXT.contains("/crawl_list"));
+        assert!(!HELP_TEXT.contains("crawl_details"));
     }
 
     #[test]
