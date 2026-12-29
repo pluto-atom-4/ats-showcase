@@ -1100,22 +1100,6 @@
     "Re-review must see already-reviewed jobs, so skip flags are disabled."
   ],
   [
-    "tests/browser/test_crawler_html_extraction.py",
-    "<50 chars trips the crawler min-length check and forces the outerHTML fallback."
-  ],
-  [
-    "tests/browser/test_crawler_html_extraction.py",
-    ">100 chars so frame1 satisfies the min-length check and frame2 is never tried."
-  ],
-  [
-    "tests/browser/test_crawler_html_extraction.py",
-    ">100 chars to pass the crawler min-length check."
-  ],
-  [
-    "tests/browser/test_crawler_html_extraction.py",
-    ">100 chars to pass the crawler min-length check; frame1 raises so frame2 is used."
-  ],
-  [
     "tests/cli/test_cost_analysis.py",
     "3 v1.0 + 1 v2.0 job = 25% migrated."
   ],
