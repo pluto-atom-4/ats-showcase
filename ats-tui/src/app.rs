@@ -711,14 +711,46 @@ impl App {
             _ if trailing => (args.as_slice(), ""),
             _ => return None,
         };
-        let flags = self.catalog.flags(tool);
-        if flags.is_empty() || value_pending(flags, done) {
+        if value_pending(self.catalog.flags(tool), done) {
             return None;
         }
         self.catalog
             .flag_params(tool)
             .iter()
             .find(|hint| hint.name.starts_with(prefix) && !done.contains(&hint.name.as_str()))
+    }
+
+    fn help_lines(&self, word: &str) -> Vec<String> {
+        let Some(tool) = tool_for_word(word) else {
+            return Vec::new();
+        };
+        if !self.catalog.knows(tool) {
+            return vec![
+                "MCP server not connected".to_owned(),
+                format!("usage: /{word}"),
+            ];
+        }
+        let flags = self.catalog.flags(tool);
+        let mut lines = Vec::new();
+        match self.catalog.description(tool) {
+            Some(description) => lines.push(description.to_owned()),
+            None => {
+                let mut usage = format!("usage: /{word}");
+                for flag in flags {
+                    if flag.required {
+                        usage.push_str(&format!(" {}", flag.flag));
+                    } else {
+                        usage.push_str(&format!(" [{}]", flag.flag));
+                    }
+                }
+                lines.push(usage);
+            }
+        }
+        lines.extend(flags.iter().map(|flag| {
+            let required = if flag.required { ", required" } else { "" };
+            format!("{} ({}{required})", flag.flag, flag.kind)
+        }));
+        lines
     }
 
     fn split_command(&self) -> Option<(&'static str, Vec<&str>)> {
@@ -1013,6 +1045,11 @@ impl App {
         self.suggestions = None;
         self.response.push(format!("> {line}"));
         self.save_prompt(&line);
+        if let Some(word) = help_word(&line) {
+            let lines = self.help_lines(word);
+            self.response.extend(lines);
+            return;
+        }
         let command = match self.check_command(parse_command(&line)) {
             Ok(command) => command,
             Err(reply) => {
@@ -1081,6 +1118,19 @@ impl App {
     fn submit_count(&self, key: &str) -> u32 {
         self.submit_counts.get(key).copied().unwrap_or(0)
     }
+}
+
+fn help_word(line: &str) -> Option<&'static str> {
+    let mut parts = line.trim().strip_prefix('/')?.split_whitespace();
+    let word = parts.next()?;
+    let flag = parts.next()?;
+    if parts.next().is_some() || !matches!(flag, "--help" | "-h") {
+        return None;
+    }
+    COMMAND_WORDS
+        .iter()
+        .copied()
+        .find(|known| known.eq_ignore_ascii_case(word))
 }
 
 fn value_pending(flags: &[FlagHint], tokens: &[&str]) -> bool {
@@ -2821,9 +2871,9 @@ mod tests {
     }
 
     #[test]
-    fn all_params_typed_gives_no_hint() {
+    fn all_params_typed_offers_only_help() {
         let app = hint_app("/query foo 50 ", query_catalog());
-        assert_eq!(hint_name(&app), None);
+        assert_eq!(hint_name(&app), Some("--help"));
     }
 
     #[test]
@@ -2833,9 +2883,9 @@ mod tests {
     }
 
     #[test]
-    fn stats_space_gives_no_hint() {
+    fn stats_space_offers_only_help() {
         let app = hint_app("/stats ", query_catalog());
-        assert_eq!(hint_name(&app), None);
+        assert_eq!(hint_name(&app), Some("--help"));
     }
 
     #[test]
@@ -2961,6 +3011,149 @@ mod tests {
         let mut app = hint_app("/crawl_list ", crawl_catalog());
         app.handle_key(press(KeyCode::Tab));
         assert_eq!(app.prompt, "/crawl_list --company ");
+    }
+
+    fn help_test_app(line: &str, catalog: ToolCatalog) -> App {
+        let mut app = App::default();
+        app.set_catalog(catalog);
+        app.response = crate::response_log::ResponseLog::default();
+        type_line(&mut app, line);
+        app.handle_key(press(KeyCode::Enter));
+        app
+    }
+
+    fn reply_lines(app: &App) -> Vec<String> {
+        app.response.iter().cloned().collect()
+    }
+
+    fn select_catalog() -> ToolCatalog {
+        ToolCatalog::from_tools(&[
+            hint_tool(
+                "select_jobs",
+                json!({
+                    "type": "object",
+                    "properties": {"job_ids": {"type": "array"}},
+                    "required": ["job_ids"]
+                }),
+            ),
+            hint_tool("query_jobs", json!({"type": "object", "properties": {}})),
+        ])
+    }
+
+    #[test]
+    fn tab_after_stats_space_inserts_help() {
+        let mut app = App::default();
+        app.set_catalog(ToolCatalog::from_tools(&[hint_tool(
+            "get_stats",
+            json!({"type": "object"}),
+        )]));
+        type_line(&mut app, "/stats ");
+        app.handle_key(press(KeyCode::Tab));
+        assert_eq!(app.prompt, "/stats --help ");
+    }
+
+    #[test]
+    fn help_flag_prints_help_without_pending_command() {
+        for line in ["/crawl_list --help", "/crawl_list -h"] {
+            let app = help_test_app(line, crawl_catalog());
+            assert_eq!(app.pending, None);
+            assert!(reply_lines(&app).contains(&"test tool".to_owned()));
+            assert!(!reply_lines(&app).contains(&WAITING_HINT.to_owned()));
+        }
+    }
+
+    #[test]
+    fn help_bypasses_polling_guard() {
+        let mut app = polling_app();
+        app.set_catalog(crawl_catalog());
+        app.response = crate::response_log::ResponseLog::default();
+        type_line(&mut app, "/crawl_list -h");
+        app.handle_key(press(KeyCode::Enter));
+        assert!(reply_lines(&app).contains(&"test tool".to_owned()));
+        assert!(app.polling);
+        assert_eq!(app.crawl_job.as_deref(), Some("job-1"));
+        assert_eq!(app.pending, None);
+    }
+
+    #[test]
+    fn help_is_saved_in_prompt_history() {
+        let mut app = App::default();
+        app.set_catalog(crawl_catalog());
+        type_line(&mut app, "/crawl_list --help");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.prompt_history.latest(), Some("/crawl_list --help"));
+    }
+
+    #[test]
+    fn help_does_not_change_submit_counts_or_candidates() {
+        let mut app = App::default();
+        app.set_catalog(crawl_catalog());
+        let counts = app.submit_counts.clone();
+        let candidates = app.candidates.clone();
+        type_line(&mut app, "/crawl_list --help");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(app.submit_counts, counts);
+        assert_eq!(app.candidates, candidates);
+    }
+
+    #[test]
+    fn help_without_description_prints_usage_and_flags() {
+        let mut tool = hint_tool("crawl_list", json!({"type": "object", "properties": {}}));
+        tool.description = None;
+        let serde_json::Value::Object(meta) = json!({"ats/allowedFlags": [
+            {"flag": "--company", "kind": "str", "required": false},
+            {"flag": "--config-dir", "kind": "str", "required": true}
+        ]}) else {
+            panic!("meta must be an object");
+        };
+        tool.meta = Some(rmcp::model::MetaObject(meta));
+        let app = help_test_app("/crawl_list --help", ToolCatalog::from_tools(&[tool]));
+        assert_eq!(
+            reply_lines(&app),
+            [
+                "> /crawl_list --help",
+                "usage: /crawl_list [--company] --config-dir",
+                "--company (str)",
+                "--config-dir (str, required)",
+            ]
+        );
+    }
+
+    #[test]
+    fn help_without_server_says_not_connected() {
+        let app = help_test_app("/crawl_list --help", ToolCatalog::default());
+        assert_eq!(
+            reply_lines(&app),
+            [
+                "> /crawl_list --help",
+                "MCP server not connected",
+                "usage: /crawl_list",
+            ]
+        );
+    }
+
+    #[test]
+    fn help_on_query_and_select_does_not_run_them() {
+        let app = help_test_app("/query --help", query_catalog());
+        assert_eq!(app.pending, None);
+        assert!(reply_lines(&app).contains(&"test tool".to_owned()));
+        let app = help_test_app("/select -h", select_catalog());
+        assert_eq!(app.pending, None);
+        assert!(reply_lines(&app).contains(&"test tool".to_owned()));
+    }
+
+    #[test]
+    fn help_flag_after_other_args_is_a_normal_command() {
+        let mut app = App::default();
+        app.set_catalog(crawl_catalog());
+        type_line(&mut app, "/crawl_list --help --company x");
+        app.handle_key(press(KeyCode::Enter));
+        assert_eq!(
+            app.take_pending(),
+            Some(Command::CrawlList {
+                args: vec!["--help".into(), "--company".into(), "x".into()],
+            })
+        );
     }
 
     #[test]
