@@ -846,7 +846,7 @@ panes = [
         let (row, _, _) = prompt_input_row(&hinted_app("/query"));
         assert!(!row.contains('<') && !row.contains('['), "{row}");
         let (row, _, _) = prompt_input_row(&hinted_app("/query foo 50 "));
-        assert!(!row.contains('<') && !row.contains('['), "{row}");
+        assert!(!row.contains('<') && row.contains("[--help]"), "{row}");
     }
 
     fn prompt_app_with_cursor(prompt: &str, cursor: usize, focus: Focus) -> App {
