@@ -202,12 +202,11 @@ class TestRunPhaseCrawl:
         assert exc.value.exit_code == 1
 
 
-class TestPreprocessDropsJobsWithoutUrlOrDescription:
-    """Known drop: jobs with url="" or description=None are silently skipped (follow-up issue)."""
+class TestPreprocessKeepsCrawledJobWithoutUrl:
+    """crawl_companies emits url None and description ""; preprocess must keep the job."""
 
-    @pytest.mark.parametrize("override", [{"url": ""}, {"description": None}])
-    def test_invalid_job_is_dropped(self, override: dict[str, Any]) -> None:
-        job_dict = {**JOB_DICT, **override}
+    def test_crawl_companies_shape_is_kept(self) -> None:
+        job_dict = {**JOB_DICT, "url": None, "description": ""}
 
         result = _preprocess_single_job(
             job_dict=job_dict,
@@ -219,7 +218,9 @@ class TestPreprocessDropsJobsWithoutUrlOrDescription:
             job_index=1,
         )
 
-        assert result is None
+        assert result is not None
+        preprocessed, _, _, _ = result
+        assert preprocessed.title == JOB_DICT["title"]
 
 
 def test_cli_source_does_not_reference_browser_crawler() -> None:
