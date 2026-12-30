@@ -1,6 +1,7 @@
 """Tests for scripts/run-changed-tests.sh and scripts/chk-git-diff-files.sh."""
 
 import os
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -208,6 +209,42 @@ def test_routes_changed_areas_to_suites(
     proc, calls = _run(repo, tmp_path, stub_bin)
     assert proc.returncode == 0
     assert calls == expected
+
+
+def _head(repo: Path) -> str:
+    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    "module_files",
+    [["src/browser/x.py", "tests/browser/test_x.py"], ["src/browser.py"]],
+    ids=["package", "flat-module"],
+)
+def test_deleted_module_without_tests_dir_is_skipped(
+    repo: Path, tmp_path: Path, stub_bin: Path, module_files: list[str]
+) -> None:
+    _write_commit(repo, dict.fromkeys(module_files, "x\n"), "add browser")
+    base = _head(repo)
+    shutil.rmtree(repo / "src" / "browser", ignore_errors=True)
+    shutil.rmtree(repo / "tests" / "browser", ignore_errors=True)
+    (repo / "src" / "browser.py").unlink(missing_ok=True)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "remove browser")
+    proc, calls = _run(repo, tmp_path, stub_bin, base=base)
+    assert proc.returncode == 0
+    assert "src/browser" in proc.stderr
+    assert calls == []
+
+
+@pytest.mark.parametrize("module_file", ["src/models/x.py", "src/models.py"], ids=["package", "flat-module"])
+def test_existing_module_without_tests_dir_runs_full_suite(
+    repo: Path, tmp_path: Path, stub_bin: Path, module_file: str
+) -> None:
+    _write_commit(repo, {module_file: "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin)
+    assert proc.returncode == 0
+    assert calls == [Call("uv", ".", "run pytest tests")]
 
 
 def test_no_changed_areas_exits_zero(repo: Path, tmp_path: Path, stub_bin: Path) -> None:

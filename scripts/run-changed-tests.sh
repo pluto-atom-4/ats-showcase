@@ -62,6 +62,8 @@ for area in "${areas[@]}"; do
       mod="${area#src/}"
       if [ -d "tests/$mod" ]; then
         test_targets+=("tests/$mod")
+      elif [ ! -e "src/$mod" ] && [ ! -e "src/$mod.py" ]; then
+        echo "module removed, skipping $area" >&2
       else
         echo "no tests dir for $area, running all tests" >&2
         run_all_tests=1
