@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 
 import src.cli as cli_module
 from src.cli import _preprocess_single_job, _run_phase_crawl, app
+from src.poc.tweak.crawl_list import extract_job_from_container
 from src.tokenization.chunker import SemanticChunker
 from src.tokenization.counter import TokenCounter
 from src.tokenization.preprocessor import Preprocessor
@@ -205,11 +206,32 @@ class TestRunPhaseCrawl:
 class TestPreprocessKeepsCrawledJobWithoutUrl:
     """crawl_companies emits url None and description ""; preprocess must keep the job."""
 
-    def test_crawl_companies_shape_is_kept(self) -> None:
-        job_dict = {**JOB_DICT, "url": None, "description": ""}
+    @pytest.mark.asyncio
+    async def test_crawl_companies_shape_is_kept(self) -> None:
+        title_elem = AsyncMock()
+        title_elem.text_content = AsyncMock(return_value="Backend Engineer")
+        location_elem = AsyncMock()
+        location_elem.text_content = AsyncMock(return_value="Remote")
+        elements = {"title": title_elem, "location": location_elem}
+
+        container = AsyncMock()
+        container.query_selector = AsyncMock(side_effect=lambda selector: elements.get(selector))
+        container.evaluate = AsyncMock(return_value=None)
+
+        crawled = await extract_job_from_container(
+            page=AsyncMock(),
+            container=container,
+            company_name="Acme",
+            selectors={"title": "title", "location": "location"},
+            base_url="",
+        )
+
+        assert crawled is not None
+        assert crawled["url"] is None
+        assert crawled["description"] == ""
 
         result = _preprocess_single_job(
-            job_dict=job_dict,
+            job_dict=crawled,
             chunker=SemanticChunker(),
             counter=TokenCounter(),
             preprocessor=Preprocessor(),
@@ -220,7 +242,8 @@ class TestPreprocessKeepsCrawledJobWithoutUrl:
 
         assert result is not None
         preprocessed, _, _, _ = result
-        assert preprocessed.title == JOB_DICT["title"]
+        assert preprocessed.job_id == crawled["id"]
+        assert preprocessed.title == "Backend Engineer"
 
 
 def test_cli_source_does_not_reference_browser_crawler() -> None:
