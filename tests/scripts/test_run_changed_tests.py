@@ -121,6 +121,7 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "checkout", "-q", "-b", "feature")
     for test_dir in ("assessment", "cli", "formatters", "verification"):
         (root / "tests" / test_dir).mkdir(parents=True)
+        (root / "tests" / test_dir / "test_placeholder.py").write_text("")
     return root
 
 

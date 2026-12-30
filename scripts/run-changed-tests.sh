@@ -60,7 +60,7 @@ for area in "${areas[@]}"; do
     mcp-server) run_pytest mcp-server/tests || failed=1 ;;
     src/*)
       mod="${area#src/}"
-      if [ -d "tests/$mod" ]; then
+      if [ -d "tests/$mod" ] && find "tests/$mod" \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
         test_targets+=("tests/$mod")
       elif [ ! -e "src/$mod" ] && [ ! -e "src/$mod.py" ]; then
         echo "module removed, skipping $area" >&2
