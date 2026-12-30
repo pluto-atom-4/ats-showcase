@@ -81,6 +81,7 @@ def run_ci(tmp_path: Path) -> Callable[..., CiRun]:
     for name in SANDBOX_SCRIPTS:
         (sandbox_scripts / name).write_bytes((REPO_ROOT / "scripts" / name).read_bytes())
     (repo / TARGET).mkdir(parents=True)
+    (repo / TARGET / "test_placeholder.py").write_text("", encoding="utf-8")
 
     stub_dir = tmp_path / "bin"
     stub_dir.mkdir()
