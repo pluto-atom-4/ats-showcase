@@ -22,7 +22,7 @@ fi
 echo ""
 echo "2️⃣  Checking phase rule references..."
 RULES=(
-  "crawl.md:src/browser/**"
+  "crawl.md:src/poc/tweak/**"
   "preprocess.md:src/parsers/**|src/tokenization/**"
   "assess.md:src/llm/**|src/assessment/**"
   "cli.md:src/cli.py"

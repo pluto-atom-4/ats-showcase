@@ -1,7 +1,7 @@
 ---
 paths:
-  - "src/browser/**"
-  - "tests/browser/**"
+  - "src/poc/tweak/**"
+  - "tests/poc/tweak/**"
   - "config/**"
 ---
 
@@ -13,10 +13,9 @@ Playwright automation patterns, CSS selectors, rate limiting, async coordination
 
 **Start browser:**
 ```python
-from src.browser.manager import BrowserManager
+from src.poc.tweak.crawl_list import crawl_companies
 
-async with BrowserManager() as browser:
-    jobs = await browser.fetch_jobs(config)
+jobs_by_company = await crawl_companies(companies, headless=True)
 ```
 
 **Always use async context manager** – ensures proper cleanup even if errors occur.
