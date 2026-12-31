@@ -6,7 +6,6 @@ Mapping is manual; no automated check enforces it.
 | Test dir | Code covered | Notes |
 |---|---|---|
 | `tests/assessment` | `src/assessment/` | |
-| `tests/browser` | `src/browser/` | |
 | `tests/cli` | `src/cli.py` | Single module, not a package |
 | `tests/config` | `src/config/` | |
 | `tests/formatter` | `src/formatters/` | Planned rename to `tests/formatters` (#1329) |

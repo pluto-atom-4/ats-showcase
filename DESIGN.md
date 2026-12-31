@@ -38,7 +38,7 @@ EXPORT (Markdown reports)
 
 ## 3. MODULE STRUCTURE
 
-- **src/browser/** – Playwright automation
+- **src/poc/tweak/crawl_list.py** – crawl_companies (Playwright)
 - **src/parsers/** – HTML cleaning (MarkItDown + BeautifulSoup + fallback)
 - **src/tokenization/** – spaCy chunking + tiktoken counting
 - **src/preprocessing/** – Requirement extraction (Phase 8a/8b)

@@ -274,7 +274,7 @@ git checkout -b fix/bug-description
 
 ```bash
 # Make your changes in the appropriate module
-# Example: src/browser/crawler.py for crawling features
+# Example: src/poc/tweak/crawl_list.py for crawling features
 
 # Keep code formatted while developing
 black src/ tests/
