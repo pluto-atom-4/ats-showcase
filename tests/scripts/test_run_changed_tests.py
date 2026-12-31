@@ -121,6 +121,7 @@ def repo(tmp_path: Path) -> Path:
     _git(root, "checkout", "-q", "-b", "feature")
     for test_dir in ("assessment", "cli", "formatters", "verification"):
         (root / "tests" / test_dir).mkdir(parents=True)
+        (root / "tests" / test_dir / "test_placeholder.py").write_text("")
     return root
 
 
@@ -242,6 +243,35 @@ def test_existing_module_without_tests_dir_runs_full_suite(
     repo: Path, tmp_path: Path, stub_bin: Path, module_file: str
 ) -> None:
     _write_commit(repo, {module_file: "x\n"}, "change")
+    proc, calls = _run(repo, tmp_path, stub_bin)
+    assert proc.returncode == 0
+    assert calls == [Call("uv", ".", "run pytest tests")]
+
+
+def _add_pycache_only(root: Path, mod: str) -> None:
+    pycache = root / "tests" / mod / "__pycache__"
+    pycache.mkdir(parents=True)
+    (pycache / "x.cpython-312.pyc").write_bytes(b"")
+
+
+def test_deleted_module_with_pycache_only_tests_dir_is_skipped(repo: Path, tmp_path: Path, stub_bin: Path) -> None:
+    _write_commit(repo, {"src/browser/x.py": "x\n"}, "add browser")
+    base = _head(repo)
+    shutil.rmtree(repo / "src" / "browser")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "remove browser")
+    _add_pycache_only(repo, "browser")
+    proc, calls = _run(repo, tmp_path, stub_bin, base=base)
+    assert proc.returncode == 0
+    assert "src/browser" in proc.stderr
+    assert calls == []
+
+
+def test_existing_module_with_pycache_only_tests_dir_runs_full_suite(
+    repo: Path, tmp_path: Path, stub_bin: Path
+) -> None:
+    _write_commit(repo, {"src/models/x.py": "x\n"}, "change")
+    _add_pycache_only(repo, "models")
     proc, calls = _run(repo, tmp_path, stub_bin)
     assert proc.returncode == 0
     assert calls == [Call("uv", ".", "run pytest tests")]
