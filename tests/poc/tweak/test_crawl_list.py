@@ -539,11 +539,11 @@ class TestExtractJobFromContainer:
         assert result is not None
         assert result["id"] is not None
         assert ":" in result["id"]
-        assert result["url"] == ""
+        assert result["url"] is None
 
     @pytest.mark.asyncio
     async def test_extract_job_from_container_defaults(self):
-        """Test that description, requirements, salary_* default to None."""
+        """Test that description defaults to empty string; requirements, salary_* default to None."""
         page = AsyncMock()
         container = AsyncMock()
 
@@ -567,7 +567,7 @@ class TestExtractJobFromContainer:
         )
 
         assert result is not None
-        assert result["description"] is None
+        assert result["description"] == ""
         assert result["requirements"] is None
         assert result["salary_min"] is None
         assert result["salary_max"] is None
@@ -770,7 +770,7 @@ class TestExtractJobFromContainer:
         assert isinstance(result["company"], str)
         assert isinstance(result["location"], str)
         assert isinstance(result["url"], str)
-        assert result["description"] is None
+        assert result["description"] == ""
         assert result["requirements"] is None
         assert isinstance(result["crawled_at"], str)
         assert isinstance(result["status"], str)
