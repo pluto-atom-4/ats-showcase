@@ -203,7 +203,8 @@ def load_all_company_configs(config_dir: str = "config_test") -> Dict[str, Any]:
 
     Raises:
         FileNotFoundError: If config_dir does not exist
-        ValueError: If no JSON files found or parsing fails
+        ValueError: If no JSON files found, parsing fails, the root is not an object,
+            or a company fails schema validation
     """
     config_path = Path(config_dir)
     if not config_path.exists():

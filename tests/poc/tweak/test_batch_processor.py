@@ -1234,7 +1234,7 @@ class TestPerJobSourceConfigScoping:
             assert not result.has_errors()
 
     def test_list_description_selector_match_falls_back_to_first_without_abort(self, tmp_path):
-        """Unhashable description_selector_match (list) from source_config: html_scoping warning, batch continues."""
+        """Unrecognised description_selector_match string falls back to first; batch continues."""
         config_dir = tmp_path / "config"
         config_dir.mkdir()
         (config_dir / "companies.json").write_text(

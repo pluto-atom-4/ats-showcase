@@ -118,11 +118,7 @@ class TestResolveDescriptionSelectorHardening:
     """Tests for _resolve_description_selector non-string check (Issue #624 Item 3)."""
 
     def test_resolve_description_selector_non_string_raises_valueerror(self, tmp_path):
-        """Non-string description_selector (list) is rejected at load time with a ValueError naming file and company.
-
-        Config: {"companies": {"AlphaCo": {"name": "...", "selectors": {"description_selector": ["a", "b"]}}}}
-        Expected: ValueError mentioning "test.json", "AlphaCo", and "description_selector".
-        """
+        """Non-string description_selector fails load-time validation with a ValueError naming file and company."""
         # SYNTHETIC: config with list instead of string for description_selector
         config_dir = tmp_path / "config"
         config_dir.mkdir()
