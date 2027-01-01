@@ -17,6 +17,8 @@ from typing import Any, Dict, Optional, Tuple, cast
 
 from playwright.async_api import Browser, Playwright, async_playwright
 
+from src.config.company_schema import validate_companies
+
 
 # Issue #309: Playwright's harmless "Event loop is closed" error at shutdown is filtered via sys.excepthook.
 def _suppress_event_loop_closed_exception() -> None:
@@ -201,7 +203,8 @@ def load_all_company_configs(config_dir: str = "config_test") -> Dict[str, Any]:
 
     Raises:
         FileNotFoundError: If config_dir does not exist
-        ValueError: If no JSON files found or parsing fails
+        ValueError: If no JSON files found, parsing fails, the root is not an object,
+            or a company fails schema validation
     """
     config_path = Path(config_dir)
     if not config_path.exists():
@@ -218,9 +221,11 @@ def load_all_company_configs(config_dir: str = "config_test") -> Dict[str, Any]:
             # utf-8-sig tolerates a leading BOM (common from Windows editors)
             with open(json_file, "r", encoding="utf-8-sig") as f:
                 config = json.load(f)
-                companies = config.get("companies", {})
-                merged_companies.update(companies)
-                logging.debug(f"Loaded {len(companies)} companies from {json_file.name}")
+            if not isinstance(config, dict):
+                raise ValueError(f"{json_file.name}: invalid config root, expected a JSON object")
+            companies = validate_companies(config.get("companies", {}), json_file.name)
+            merged_companies.update(companies)
+            logging.debug(f"Loaded {len(companies)} companies from {json_file.name}")
         except json.JSONDecodeError as e:
             raise ValueError(f"Invalid JSON in {json_file.name}: {e}") from e
 

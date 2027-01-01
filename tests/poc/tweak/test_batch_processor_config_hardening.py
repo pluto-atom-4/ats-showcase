@@ -118,11 +118,7 @@ class TestResolveDescriptionSelectorHardening:
     """Tests for _resolve_description_selector non-string check (Issue #624 Item 3)."""
 
     def test_resolve_description_selector_non_string_raises_valueerror(self, tmp_path):
-        """Test _resolve_description_selector with non-string description_selector (list) raises ValueError.
-
-        Config: {"companies": {"AlphaCo": {"name": "...", "selectors": {"description_selector": ["a", "b"]}}}}
-        Expected: ValueError mentioning "non-string".
-        """
+        """Non-string description_selector fails load-time validation with a ValueError naming file and company."""
         # SYNTHETIC: config with list instead of string for description_selector
         config_dir = tmp_path / "config"
         config_dir.mkdir()
@@ -149,8 +145,59 @@ class TestResolveDescriptionSelectorHardening:
         with pytest.raises(ValueError) as exc_info:
             _resolve_description_selector("AlphaCo", str(config_dir))
 
-        assert "non-string" in str(exc_info.value)
-        assert "description_selector" in str(exc_info.value)
+        message = str(exc_info.value)
+        assert "test.json" in message
+        assert "AlphaCo" in message
+        assert "description_selector" in message
+
+
+class TestLoadAllCompanyConfigsValidation:
+    """Characterization of load_all_company_configs schema validation (Issue #1608)."""
+
+    def test_valid_file_loads_to_same_dict_without_injected_defaults(self, tmp_path):
+        """Valid companies load to the raw dict: unknown keys kept, unset keys not filled in."""
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        company = {
+            "name": "Alpha Co",
+            "selectors": {"description_selector": ".alpha", "title": "h1"},
+            "custom_key": 1,
+        }
+        (config_dir / "companies.json").write_text(json.dumps({"companies": {"AlphaCo": company}}))
+
+        assert load_all_company_configs(str(config_dir)) == {"AlphaCo": company}
+
+    def test_bad_company_raises_valueerror_naming_file_and_company(self, tmp_path):
+        """A company failing the schema raises ValueError naming the file and the company key."""
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "companies.json").write_text(
+            json.dumps(
+                {
+                    "companies": {
+                        "AlphaCo": {"name": "Alpha Co", "selectors": {"description_selector": ["a"]}},
+                    }
+                }
+            )
+        )
+
+        with pytest.raises(ValueError) as exc_info:
+            load_all_company_configs(str(config_dir))
+
+        message = str(exc_info.value)
+        assert "companies.json" in message
+        assert "AlphaCo" in message
+
+    def test_non_dict_root_raises_valueerror_naming_file(self, tmp_path):
+        """A top-level JSON array (non-dict root) raises ValueError naming the file."""
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "companies.json").write_text(json.dumps([1, 2]))
+
+        with pytest.raises(ValueError) as exc_info:
+            load_all_company_configs(str(config_dir))
+
+        assert "companies.json" in str(exc_info.value)
 
 
 class TestLoadAllCompanyConfigsBOM:
