@@ -1053,6 +1053,33 @@ class TestPerJobSourceConfigScoping:
         alpha_result = next(r for r in results if r.job_id == "alpha")
         assert not [w for w in alpha_result.warnings if w[0] == "source_config"]
 
+    def test_unknown_source_config_logs_error_once_per_key_and_keeps_warning(self, tmp_path, recorded_calls, caplog):
+        """Two jobs sharing a bad key: one ERROR log for the key, each job keeps its source_config warning."""
+        config_dir = self._write_config_dir(tmp_path)
+        input_file = self._write_jobs(
+            tmp_path,
+            [self._record("ghost1", "NoSuchCo"), self._record("ghost2", "NoSuchCo")],
+        )
+
+        with caplog.at_level("ERROR", logger="src.poc.tweak.batch_processor"):
+            results = run_batch(str(input_file), config_dir=str(config_dir))
+
+        error_records = [r for r in caplog.records if r.levelname == "ERROR"]
+        assert len(error_records) == 1
+        assert "NoSuchCo" in error_records[0].getMessage()
+        assert "processing unscoped" in error_records[0].getMessage()
+
+        assert len(results) == 2
+        for result in results:
+            source_warnings = [w for w in result.warnings if w[0] == "source_config"]
+            assert len(source_warnings) == 1
+            assert "NoSuchCo" in source_warnings[0][1]
+
+        by_id = {c["job_id"]: c for c in recorded_calls}
+        for job_id in ("ghost1", "ghost2"):
+            assert by_id[job_id]["description_selector"] is None
+            assert by_id[job_id]["description_match"] == "first"
+
     def test_missing_config_dir_degrades_to_unscoped_with_warning(self, tmp_path, recorded_calls):
         """Missing config dir (default 'config_test' absent): no exception, record processed unscoped, warning kept."""
         input_file = self._write_jobs(tmp_path, [self._record("alpha", "AlphaCo")])

@@ -917,6 +917,7 @@ def _resolve_job_scoping(source_config: str, config_dir: str) -> Tuple[Optional[
     except Exception as e:
         # Deliberately broad: user-supplied config JSON can have any shape, and a malformed
         # config must never abort the whole batch. Degrade this key to unscoped instead.
+        logger.error("source_config '%s' could not be resolved; processing unscoped: %s", source_config, e)
         return (
             None,
             "first",
