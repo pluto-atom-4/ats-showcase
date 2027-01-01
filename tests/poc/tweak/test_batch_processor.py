@@ -1245,7 +1245,7 @@ class TestPerJobSourceConfigScoping:
                             "name": "Alpha Co",
                             "selectors": {
                                 "description_selector": ".desc",
-                                "description_selector_match": ["all"],
+                                "description_selector_match": "bogus",
                             },
                         },
                     }
