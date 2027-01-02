@@ -1,11 +1,11 @@
 #!/bin/bash
 # SubagentStop Loop Cap Hook (Issue #660)
 #
-# Caps the cavecrew-builder/cavecrew-reviewer review loop at 4 iterations.
+# Caps the caveman:cavecrew-builder/caveman:cavecrew-reviewer review loop at 4 iterations.
 # Reads SubagentStop hook JSON on stdin; maintains a per-agent_id counter.
 #
-# Scoped by agent_type to {caveman:cavecrew-builder, caveman:cavecrew-reviewer,
-# cavecrew-builder, cavecrew-reviewer} only. Fails open on any error (allows stop).
+# Scoped by agent_type to {caveman:cavecrew-builder, caveman:cavecrew-reviewer} only.
+# Fails open on any error (allows stop).
 
 set -e
 
@@ -14,8 +14,6 @@ COUNTER_DIR="${REPO_ROOT}/.claude/logs/subagent-loop-cap"
 ALLOWED_TYPES=(
   "caveman:cavecrew-builder"
   "caveman:cavecrew-reviewer"
-  "cavecrew-builder"
-  "cavecrew-reviewer"
 )
 
 # Read JSON from stdin
