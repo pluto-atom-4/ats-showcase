@@ -22,9 +22,9 @@ fi
 # Extract agent_type from JSON
 AGENT_TYPE=$(echo "$INPUT" | jq -r '.agent_type // empty' 2>/dev/null || echo "")
 
-# Match only caveman:cavecrew-builder and caveman:cavecrew-reviewer
+# Match only builder/reviewer agent types (bare and caveman:cavecrew-* names)
 case "$AGENT_TYPE" in
-    "caveman:cavecrew-builder"|"caveman:cavecrew-reviewer")
+    "caveman:cavecrew-builder"|"caveman:cavecrew-reviewer"|"builder"|"reviewer")
         # Check rules file exists
         if [ ! -f "$RULES_FILE" ]; then
             exit 0

@@ -133,7 +133,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "caveman:cavecrew-builder|caveman:cavecrew-reviewer",
+        "matcher": "caveman:cavecrew-builder|caveman:cavecrew-reviewer|builder|reviewer",
         "hooks": [
           {
             "type": "command",
