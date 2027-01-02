@@ -32,7 +32,7 @@ jobs_by_company = await crawl_companies(companies, headless=True)
 - Check for job count before/after to detect missing items
 
 **Rate limiting:**
-- Set in config: `crawl_delay: 2000` (ms between requests)
+- No config key sets the delay: `crawl_delay` is not read from `companies.json`
 - Respects robots.txt implicitly via delay
 - Network errors: retry with exponential backoff (max 3 attempts)
 
@@ -46,7 +46,6 @@ See [Crawl-Phase Error Handling](./_common.md#crawl-phase-error-handling) for ti
 {
   "companies": {
     "Company Name": {
-      "enabled": true,
       "name": "Company Name",
       "url": "https://careers.company.com/jobs",
       "selectors": {
