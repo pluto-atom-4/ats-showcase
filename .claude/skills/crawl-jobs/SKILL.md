@@ -96,7 +96,7 @@ Total: 5 jobs, 3,250 tokens, $0.010
 
 ### Step 3: Review Costs & Proceed
 
-Before assessment, review total estimated cost. If within budget, proceed to [[assess-jobs]].
+Before assessment, review total estimated cost. If within budget, proceed to the assess step (`uv run python -m src.cli assess`).
 
 If cost too high:
 - Reduce crawl scope (fewer companies)
@@ -120,4 +120,4 @@ tail -f logs/app.log
 
 ## Related Skill
 
-→ [[assess-jobs]] for assessment workflow
+→ `uv run python -m src.cli assess` for the assessment step
