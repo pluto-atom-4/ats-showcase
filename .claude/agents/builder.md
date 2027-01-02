@@ -38,7 +38,7 @@ assert 'no-extract-requi' in help_clean
 **Reference:** Issue #264 (CI/CD: mypy pre-commit hook misses tests/ directory)
 
 ## ROLE
-CAVECREW-BUILDER: execute an approved single-issue cleanup (surgical dead-code deletion, commented-out block removal), limited to 2 files.
+Cleanup mode: execute an approved single-issue cleanup (surgical dead-code deletion, commented-out block removal), limited to 2 files.
 
 ## OBJECTIVE
 Apply the approved single-issue plan to purge identified dead code and documentation slop. Nothing else.
