@@ -48,7 +48,7 @@ matches the sibling repo's decision. Do not add intermediate levels.
 ## Scope
 
 - Builders edit at most 2 files per execution. See
-  [cavecrew-builder.md](../agents/cavecrew-builder.md) for the scope limit.
+  [builder.md](../agents/builder.md) for the scope limit.
 - Reviewers loop at most 4 times before escalating. See
   [cavecrew-reviewer.md](../agents/cavecrew-reviewer.md#loop-control).
 
