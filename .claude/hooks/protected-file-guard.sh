@@ -18,8 +18,6 @@ KNOWN_TYPES=(
   "caveman:cavecrew-builder"
   "caveman:cavecrew-reviewer"
   "caveman:cavecrew-investigator"
-  "cavecrew-builder"
-  "cavecrew-reviewer"
   "builder"
   "reviewer"
   "architect"
