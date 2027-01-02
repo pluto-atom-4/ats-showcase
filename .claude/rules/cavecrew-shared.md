@@ -39,7 +39,7 @@ Before flagging any symbol as dead, check the exclusions in
 ## Severity Levels (cavecrew-reviewer)
 
 The reviewer's severity format is defined in
-[cavecrew-reviewer.md](../agents/cavecrew-reviewer.md#severity-format). It has three
+[reviewer.md](../agents/reviewer.md#severity-format). It has three
 tiers only: `🚨 Critical`, `⚠️ Warning`, `ℹ️ Info`. There is no orange tier; this
 matches the sibling repo's decision. Do not add intermediate levels.
 
@@ -50,7 +50,7 @@ matches the sibling repo's decision. Do not add intermediate levels.
 - Builders edit at most 2 files per execution. See
   [builder.md](../agents/builder.md) for the scope limit.
 - Reviewers loop at most 4 times before escalating. See
-  [cavecrew-reviewer.md](../agents/cavecrew-reviewer.md#loop-control).
+  [reviewer.md](../agents/reviewer.md#loop-control).
 
 Governance and role boundaries: [AGENTS.md](../../AGENTS.md).
 
