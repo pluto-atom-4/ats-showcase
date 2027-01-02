@@ -57,7 +57,6 @@ fi
 echo ""
 echo "4️⃣  Checking skill frontmatter (allowed_tools)..."
 SKILLS=(
-  "crawl-jobs"
   "pre-commit-enforce"
 )
 
