@@ -26,4 +26,4 @@ When unsure, mark the item "needs human check" instead of "dead".
 1. Run `code-review-graph dead-code` and `graphify query` to map candidates; verify each with `code-review-graph query callers_of <symbol>` before flagging.
 2. Keep only candidates with zero callers (`in_degree == 0`) after exclusions.
 3. Split findings into sub-issues, each limited to 1 or 2 source files.
-4. Present one item at a time to the orchestrator for human approval before creating any issue or handing it to `cavecrew-builder`.
+4. Present one item at a time to the orchestrator for human approval before creating any issue or handing it to `builder`.
