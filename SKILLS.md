@@ -9,7 +9,6 @@ Indexed catalog of Claude Code skills for ATS Showcase. Each skill automates a p
 | Skill | Phase(s) | Description | Link |
 |-------|----------|-------------|------|
 | **Crawl + Preprocess** | crawl, preprocess | Fetch job listings via Playwright and prepare for assessment (crawl + preprocess) | [.claude/skills/crawl-jobs/SKILL.md](.claude/skills/crawl-jobs/SKILL.md) |
-| **Review + Assess** | verify, assess | Verify extracted jobs and run Claude assessment for CV fit scoring | [.claude/skills/assess-jobs/SKILL.md](.claude/skills/assess-jobs/SKILL.md) |
 | **Pre-Commit Enforce** | meta | Enforce feature branch workflow by blocking commits to protected branches | [.claude/skills/pre-commit-enforce/SKILL.md](.claude/skills/pre-commit-enforce/SKILL.md) |
 
 ---
