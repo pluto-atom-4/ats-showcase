@@ -44,20 +44,24 @@ See [Crawl-Phase Error Handling](./_common.md#crawl-phase-error-handling) for ti
 
 ```json
 {
-  "companies": [
-    {
+  "companies": {
+    "Company Name": {
+      "enabled": true,
       "name": "Company Name",
       "url": "https://careers.company.com/jobs",
       "selectors": {
-        "job_title": ".job-title",
-        "job_location": ".job-location",
-        "job_description": ".job-description",
-        "job_apply_url": "a.apply-btn"
+        "job_container": ".job-posting",
+        "title": ".job-title",
+        "location": ".job-location",
+        "description_selector": ".job-description",
+        "requirements_selector": ".job-requirements",
+        "link": "a.job-link"
       },
-      "crawl_delay": 2000,
-      "max_retries": 3
+      "crawler": {
+        "fetch_detail": false
+      }
     }
-  ]
+  }
 }
 ```
 
